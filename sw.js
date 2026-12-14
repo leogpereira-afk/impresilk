@@ -1,16 +1,16 @@
 // sw.js — Service worker: deixa o app abrir offline (casca/shell em cache).
 // Os DADOS continuam sincronizando pela fila do store.js; aqui só cuidamos
 // dos arquivos estáticos para o app carregar sem internet.
-const CACHE = 'impresilk-shell-v199';
+const CACHE = 'impresilk-shell-v200';
 // ?v= nos arquivos do shell: a CDN do GitHub Pages (Fastly) segurou um casa.js
 // velho por mais de uma hora depois do deploy (14/09/2026) enquanto servia os
 // outros novos. Com a versão na URL, cada publicação é um endereço novo para a
 // CDN. Regra de deploy: CACHE aqui, APP_VERSAO no config.js e o ?v= no
 // index.html/equipe.html sobem JUNTOS.
 const SHELL = [
-  'silk-design.css?v=v199', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v199', 'rotas.js?v=v199', 'rotas-ui.js?v=v199', 'rotas-sync.js?v=v199', 'rotas-equipe.js?v=v199', 'rotas-equipe.css?v=v199',
-  './', 'index.html', 'equipe.html', 'ranking.html', 'ranking.js?v=v199', 'ranking.css?v=v199', 'performance-dashboards.js?v=v199', 'performance-dashboards.css?v=v199', 'styles.css?v=v199', 'performance-layout.css?v=v199',
-  'config.js?v=v199', 'logo.js?v=v199', 'frases.js?v=v199', 'privacidade-valores.js?v=v199', 'store.js?v=v199', 'entrada-google.js?v=v199', 'auth.js?v=v199', 'operacao.js?v=v199', 'operacao-revisao.js?v=v199', 'divisao.js?v=v199', 'regras.js?v=v199', 'entrega-item.js?v=v199', 'conferencia-entrega.js?v=v199', 'conferencia-entrega-ui.js?v=v199', 'controle-entrega-ui.js?v=v199', 'diagnostico-itens.js?v=v199', 'alertas-sync.js?v=v199', 'relatorios-pcp.js?v=v199', 'app.js?v=v199', 'casa.js?v=v199', 'demandas.js?v=v199', 'demandas.css?v=v199', 'comissao.js?v=v199', 'comissao-ui.js?v=v199', 'performance.js?v=v199', 'perdas.js?v=v199', 'alocacao-ui.js?v=v199', 'lote.js?v=v199', 'entregas-os.js?v=v199', 'relatorios-entregas.js?v=v199', 'equipe.js?v=v199',
+  'silk-design.css?v=v200', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v200', 'rotas.js?v=v200', 'rotas-ui.js?v=v200', 'rotas-sync.js?v=v200', 'rotas-equipe.js?v=v200', 'rotas-equipe.css?v=v200',
+  './', 'index.html', 'equipe.html', 'ranking.html', 'ranking.js?v=v200', 'ranking.css?v=v200', 'performance-dashboards.js?v=v200', 'performance-dashboards.css?v=v200', 'styles.css?v=v200', 'performance-layout.css?v=v200',
+  'config.js?v=v200', 'logo.js?v=v200', 'frases.js?v=v200', 'privacidade-valores.js?v=v200', 'store.js?v=v200', 'entrada-google.js?v=v200', 'auth.js?v=v200', 'operacao.js?v=v200', 'operacao-revisao.js?v=v200', 'divisao.js?v=v200', 'regras.js?v=v200', 'entrega-item.js?v=v200', 'conferencia-entrega.js?v=v200', 'conferencia-entrega-ui.js?v=v200', 'controle-entrega-ui.js?v=v200', 'diagnostico-itens.js?v=v200', 'alertas-sync.js?v=v200', 'relatorios-pcp.js?v=v200', 'app.js?v=v200', 'casa.js?v=v200', 'demandas.js?v=v200', 'demandas.css?v=v200', 'comissao.js?v=v200', 'comissao-ui.js?v=v200', 'performance.js?v=v200', 'perdas.js?v=v200', 'alocacao-ui.js?v=v200', 'lote.js?v=v200', 'entregas-os.js?v=v200', 'relatorios-entregas.js?v=v200', 'equipe.js?v=v200',
   'manifest.json', 'icon.svg', 'favicon.svg',
   // Logos das 10 equipes (29/09/2026): arquivo do site, não da configuração.
   'equipe-aguia.webp', 'equipe-leao.webp', 'equipe-pantera.webp', 'equipe-lobo.webp', 'equipe-tigre.webp', 'equipe-falcao.webp', 'equipe-carcara.webp', 'equipe-onca.webp', 'equipe-lobo-guara.webp', 'equipe-touro.webp'

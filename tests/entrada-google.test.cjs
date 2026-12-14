@@ -160,8 +160,9 @@ test('a tela usa o sistema pcp, a chave do crachá e o teto de 8 segundos', () =
   assert.match(html, /aria-controls="login-gestao"/);
   assert.match(html, /id="login-gestao" class="hidden"/);
   assert.match(html, /id="login-entrando"[^>]*aria-busy="true"/);
-  assert.match(html, /entrada-google\.js\?v=v199/);
-  assert.match(sw, /entrada-google\.js\?v=v199/);
+  const v = /const APP_VERSAO = '(v\d+)'/.exec(ler('config.js'))[1];
+  assert.match(html, new RegExp('entrada-google\\.js\\?v=' + v));
+  assert.match(sw, new RegExp('entrada-google\\.js\\?v=' + v));
   const sair = app.slice(app.indexOf("$('#btn-logout').onclick"), app.indexOf('let _statusSync'));
   assert.match(sair, /EntradaGoogle\.aoSair\(\)/);
   assert.doesNotMatch(sair, /AUTH\.eu\(\)/);
@@ -170,7 +171,7 @@ test('a tela usa o sistema pcp, a chave do crachá e o teto de 8 segundos', () =
   assert.doesNotMatch(expirada, /aoSair/);
   assert.match(app, /await AUTH\.login\(usuario, pass\)|r = await AUTH\.login\(usuario, pass\)/);
   assert.match(equipe, /EntradaGoogle\.aoSair\(\)/);
-  assert.match(ler('equipe.html'), /entrada-google\.js\?v=v199/);
+  assert.match(ler('equipe.html'), new RegExp('entrada-google\\.js\\?v=' + v));
 });
 
 test('a senha continua no equipe-auth e o formato do crachá não muda neste ramo', () => {
