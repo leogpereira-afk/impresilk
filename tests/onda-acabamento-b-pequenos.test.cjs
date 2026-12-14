@@ -182,9 +182,10 @@ test('celular: o equipe.js está na casca do sw.js e no equipe.html com a mesma 
   /* O CONTEÚDO DO ARQUIVO DO CELULAR. Se uma onda mudar o equipe.js de
      propósito, este número muda junto, no mesmo commit, com o motivo na
      mensagem. Base v196: renderList consulta as rotas autorizadas da equipe;
-     a ficha e as ações de execução permanecem iguais. */
+     a ficha e as ações de execução permanecem iguais. Entrada Google: o Sair
+     deste celular também chama EntradaGoogle.aoSair. */
   const hash = crypto.createHash('sha256').update(ler('equipe.js')).digest('hex');
-  assert.equal(hash, '96731a05c687782aa3d17aa18943a891f613174e458ddcb3389f3b7060d8f68c', 'o equipe.js mudou: confira se foi de propósito e troque o número');
+  assert.equal(hash, '696e777be164a99d8b9279ea9bbcd932fa02d229845cfd74544ab471f61d97f8', 'o equipe.js mudou: confira se foi de propósito e troque o número');
 });
 
 /* ═══════════ 8. F25: o bônus manual antigo é só leitura no PCP ═══════════ */

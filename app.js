@@ -724,21 +724,39 @@ function avisoCrachaDeToque(nome) {
   box.prepend(p);
 }
 
-// Seletor inicial: Gestão (admin/usuário+senha) × Montagem (clicar no nome)
+// Google em destaque; a senha fica recolhida. Montagem continua sem senha.
+function definirSenhaAberta(aberta, opts) {
+  const form = $('#login-gestao');
+  const bt = $('#login-abrir-senha');
+  if (form) {
+    if (aberta) form.classList.remove('hidden');
+    else form.classList.add('hidden');
+  }
+  if (bt) bt.setAttribute('aria-expanded', aberta ? 'true' : 'false');
+  if (aberta && opts && opts.focar) {
+    const u = $('#login-user');
+    if (u && u.focus) u.focus();
+  }
+}
+
 function wireLoginChooser() {
-  const elChoose   = $('#login-choose');
-  const elGestao   = $('#login-gestao');
-  const elMontagem = $('#login-montagem');
-
-  const mostrar = qual => {
-    elChoose.classList.toggle('hidden',   qual !== 'choose');
-    elGestao.classList.toggle('hidden',   qual !== 'gestao');
-    elMontagem.classList.toggle('hidden', qual !== 'montagem');
+  const portas = $('#login-portas');
+  const montagem = $('#login-montagem');
+  const mostrarMontagem = sim => {
+    if (portas) { if (sim) portas.classList.add('hidden'); else portas.classList.remove('hidden'); }
+    if (montagem) { if (sim) montagem.classList.remove('hidden'); else montagem.classList.add('hidden'); }
   };
-
-  $('#choose-gestao').onclick = () => { mostrar('gestao'); $('#login-pass').focus(); };
-  $('#choose-montagem').onclick = () => { mostrar('montagem'); renderMontagemNomes(); };
-  $$('[data-login-voltar]').forEach(b => b.onclick = () => mostrar('choose'));
+  const btMont = $('#choose-montagem');
+  if (btMont) btMont.onclick = () => { mostrarMontagem(true); renderMontagemNomes(); };
+  $$('[data-login-voltar]').forEach(b => { b.onclick = () => mostrarMontagem(false); });
+  const abrir = $('#login-abrir-senha');
+  if (abrir && abrir.dataset.ligado !== '1') {
+    abrir.dataset.ligado = '1';
+    abrir.onclick = () => {
+      const form = $('#login-gestao');
+      definirSenhaAberta(!!(form && form.classList.contains('hidden')), { focar: true });
+    };
+  }
 }
 
 // Mostra todos os funcionários cadastrados como botões; clicar abre o espelho.
@@ -1180,6 +1198,8 @@ function initTopbar() {
       'Se sair agora elas continuam guardadas NESTE aparelho (e o cache de O.S ' +
       'não será apagado). O ideal é reconectar e esperar o ✅.\n\nSair mesmo assim?'
     )) return;
+    // Sair de propósito desliga a entrada automática. Crachá vencido não passa por aqui.
+    if (typeof EntradaGoogle !== 'undefined') EntradaGoogle.aoSair();
     AUTH.esquecer();
     STORE.setUser(null);
     // Tablet compartilhado: sair da gestão também desloga o espelho do
@@ -11478,7 +11498,202 @@ function aplicarCamposDoForm(form, valores) {
 /* ══════════════════════════════════════════════════════════════════════════
    BOOT
    ══════════════════════════════════════════════════════════════════════════ */
-document.addEventListener('DOMContentLoaded', initLogin);
+/* ENTRADA COM GOOGLE. O crachá que o servidor devolve é o mesmo da senha
+   (equipe-auth não muda). Quem já tem sessão útil entra como antes. Crachá
+   vencido ou ilegível sai antes do silêncio, senão o trecho veria a chave
+   antiga e não tentaria o Google. Crachá de toque no nome fica: o espelho
+   não vira gestão sozinho. */
+const ESPERA_GOOGLE_MS = 8000;
+const AVISO_GOOGLE_ABRIR = 'Não consegui abrir o Google neste navegador. Entre com usuário e senha.';
+const AVISO_GOOGLE_BOTAO = 'Não consegui carregar o botão do Google. Entre com usuário e senha.';
+const MOTIVOS_ABRIR_SENHA = { pendente: 1, nao_vinculada: 1, desativada: 1, revogada: 1, sem_config: 1 };
+
+function sessaoGestaoUtil() {
+  if (typeof AUTH === 'undefined' || !AUTH.temCracha()) return false;
+  if (typeof crachaEhToque === 'function' && crachaEhToque()) return false;
+  const d = AUTH.dono();
+  return !!(d && d.usuario);
+}
+
+function mostrarEntrando(sim) {
+  const box = $('#login-entrando');
+  const portas = $('#login-portas');
+  if (box) {
+    if (sim) box.classList.remove('hidden'); else box.classList.add('hidden');
+    box.setAttribute('aria-busy', sim ? 'true' : 'false');
+  }
+  if (portas) { if (sim) portas.classList.add('hidden'); else portas.classList.remove('hidden'); }
+}
+
+function pintarLogoLogin() {
+  const logoEl = $('#login-logo');
+  if (logoEl && typeof LOGO_IMPRESILK !== 'undefined') logoEl.src = LOGO_IMPRESILK;
+}
+
+function mostrarAvisoGoogle(texto) {
+  const el = $('#login-google-aviso');
+  if (!el || !texto) return;
+  el.textContent = texto;
+  el.classList.remove('hidden');
+}
+
+function falhaBotaoGoogle(texto) {
+  mostrarAvisoGoogle(texto);
+  definirSenhaAberta(true);
+  const rot = $('#login-google-rotulo');
+  if (rot) rot.classList.add('hidden');
+}
+
+function scriptGoogle() {
+  const pronto = () => window.google && window.google.accounts && window.google.accounts.id;
+  if (pronto()) return Promise.resolve(window.google.accounts.id);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('script')), 8000);
+    const ok = () => {
+      clearTimeout(timer);
+      if (pronto()) resolve(window.google.accounts.id);
+      else reject(new Error('sem google'));
+    };
+    const ruim = () => { clearTimeout(timer); reject(new Error('script')); };
+    const ja = document.querySelector('script[src^="https://accounts.google.com/gsi/client"]');
+    if (ja) {
+      ja.addEventListener('load', ok);
+      ja.addEventListener('error', ruim);
+      if (pronto()) ok();
+      return;
+    }
+    const tag = document.createElement('script');
+    tag.src = 'https://accounts.google.com/gsi/client?hl=pt-BR';
+    tag.async = true;
+    tag.onload = ok;
+    tag.onerror = ruim;
+    document.head.appendChild(tag);
+  });
+}
+
+function montarBotaoGoogle() {
+  const caixa = $('#login-google-botao');
+  if (!caixa || typeof EntradaGoogle === 'undefined' || caixa.dataset.pronto === '1') return;
+  EntradaGoogle.clientId().then(id => {
+    if (!id) { falhaBotaoGoogle(AVISO_GOOGLE_ABRIR); return null; }
+    return scriptGoogle().then(gis => {
+      if (caixa.dataset.pronto === '1') return;
+      const desenhar = () => {
+        if (caixa.dataset.pronto === '1') return;
+        try {
+          caixa.dataset.pronto = '1';
+          gis.initialize({
+            client_id: id,
+            callback: resp => { if (resp && resp.credential) entrarPeloBotaoGoogle(resp.credential); },
+            ux_mode: 'popup',
+            auto_select: false,
+            cancel_on_tap_outside: true,
+          });
+          if (caixa.replaceChildren) caixa.replaceChildren();
+          else caixa.innerHTML = '';
+          const livre = caixa.getBoundingClientRect ? caixa.getBoundingClientRect().width : 0;
+          const largura = Math.max(200, Math.min(280, Math.floor(livre || 240)));
+          gis.renderButton(caixa, {
+            type: 'standard', theme: 'outline', size: 'large', text: 'signin_with',
+            shape: 'rectangular', width: largura, locale: 'pt-BR', logo_alignment: 'left',
+          });
+        } catch {
+          caixa.dataset.pronto = '';
+          falhaBotaoGoogle(AVISO_GOOGLE_BOTAO);
+        }
+      };
+      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(desenhar);
+      else desenhar();
+    });
+  }).catch(() => falhaBotaoGoogle(AVISO_GOOGLE_BOTAO));
+}
+
+let _googleEntrando = false;
+function entrarPeloBotaoGoogle(credential) {
+  if (_googleEntrando || STATE.user || typeof EntradaGoogle === 'undefined') return;
+  _googleEntrando = true;
+  mostrarAvisoGoogle('Entrando…');
+  EntradaGoogle.comCredencial('pcp', 'impresilk_inst_cracha', credential).then(r => {
+    _googleEntrando = false;
+    if (r && r.token) {
+      const aviso = $('#login-google-aviso');
+      if (aviso) aviso.classList.add('hidden');
+      try { localStorage.removeItem(K_CRACHA_TOQUE); } catch {}
+      initLogin();
+      if (!STATE.user) aplicarQuedaGoogle(r);
+      return;
+    }
+    aplicarQuedaGoogle(r || { motivo: 'recusado', erro: 'Não consegui entrar com o Google.' });
+  }).catch(() => {
+    _googleEntrando = false;
+    aplicarQuedaGoogle({ motivo: 'rede', erro: 'Não consegui falar com o servidor. Entre com usuário e senha.' });
+  });
+}
+
+function aplicarQuedaGoogle(r) {
+  if (typeof crachaEhToque === 'function' && crachaEhToque()) definirSenhaAberta(true);
+  if (!r) { montarBotaoGoogle(); return; }
+  if (r.motivo === 'sem-client-id' || r.motivo === 'script') {
+    falhaBotaoGoogle(r.motivo === 'sem-client-id' ? AVISO_GOOGLE_ABRIR : AVISO_GOOGLE_BOTAO);
+    return;
+  }
+  if (r.erro && (MOTIVOS_ABRIR_SENHA[r.motivo] || r.motivo === 'rede')) {
+    mostrarAvisoGoogle(r.erro);
+    definirSenhaAberta(true);
+  }
+  montarBotaoGoogle();
+}
+
+function googleSemAuto() {
+  try { return localStorage.getItem('impresilk_google_sem_auto') === '1'; } catch { return false; }
+}
+
+function iniciarEntrada() {
+  pintarLogoLogin();
+  if (typeof AUTH !== 'undefined' && AUTH.temCracha() && !sessaoGestaoUtil() && !(typeof crachaEhToque === 'function' && crachaEhToque())) {
+    AUTH.esquecer();
+  }
+  if (sessaoGestaoUtil() || (typeof crachaEhToque === 'function' && crachaEhToque())) {
+    mostrarEntrando(false);
+    initLogin();
+    if (!STATE.user) {
+      if (typeof crachaEhToque === 'function' && crachaEhToque()) definirSenhaAberta(true);
+      montarBotaoGoogle();
+    }
+    return;
+  }
+  if (typeof EntradaGoogle === 'undefined') {
+    mostrarEntrando(false);
+    initLogin();
+    falhaBotaoGoogle(AVISO_GOOGLE_BOTAO);
+    return;
+  }
+  if (googleSemAuto()) {
+    mostrarEntrando(false);
+    initLogin();
+    montarBotaoGoogle();
+    return;
+  }
+  mostrarEntrando(true);
+  let terminou = false;
+  const seguir = r => {
+    if (terminou) return;
+    terminou = true;
+    clearTimeout(teto);
+    mostrarEntrando(false);
+    initLogin();
+    if (STATE.user) return;
+    aplicarQuedaGoogle(r);
+  };
+  const teto = setTimeout(() => {
+    if (terminou) return;
+    try { EntradaGoogle.cancelar(); } catch {}
+    setTimeout(() => seguir({ motivo: 'cancelado' }), 400);
+  }, ESPERA_GOOGLE_MS);
+  EntradaGoogle.entrarSistema('pcp', 'impresilk_inst_cracha').then(seguir, () => seguir({ motivo: 'script' }));
+}
+
+document.addEventListener('DOMContentLoaded', iniciarEntrada);
 
 // Metadados consistentes também nas janelas de ficha, serviços e produtividade.
 function prepararPDFJanela(w,meta) {

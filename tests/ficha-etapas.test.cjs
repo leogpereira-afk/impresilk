@@ -391,6 +391,6 @@ test('F23: o celular do instalador (equipe.js) não muda: a ficha dele não tem 
   assert.doesNotMatch(h, /ficha-etapa|fe-passo|data-etapa-sec|data-ir-etapa|fe-msg|fmsg-|Checklist de fechamento/, 'nada da ficha em etapas no celular');
   // Rotas de leitura têm scripts próprios; equipe.js continua sem a ficha em etapas.
   const scripts = [...ler('equipe.html').matchAll(/<script src="([\w-]+)\.js/g)].map(m => m[1]);
-  assert.deepEqual(scripts, ['config', 'logo', 'frases', 'privacidade-valores', 'store', 'auth', 'operacao', 'entrega-item', 'rotas', 'rotas-equipe', 'equipe']);
+  assert.deepEqual(scripts, ['config', 'logo', 'frases', 'privacidade-valores', 'store', 'entrada-google', 'auth', 'operacao', 'entrega-item', 'rotas', 'rotas-equipe', 'equipe']);
   assert.doesNotMatch(ler('equipe.js'), /etapasDaFicha|ficha-etapa|fe-passo|irParaEtapaFicha/);
 });

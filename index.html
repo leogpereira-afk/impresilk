@@ -27,35 +27,42 @@
       <h2>Impresilk</h2>
       <p class="subtitle">Controle de Instalação</p>
 
-      <!-- Passo 1: escolher a área -->
-      <div id="login-choose" class="login-choose">
-        <button class="login-big-btn lb-gestao" id="choose-gestao">
-          <span class="lb-ico">🏢</span>
-          <span class="lb-txt"><strong>Gestão</strong><small>Administradores</small></span>
-        </button>
-        <button class="login-big-btn lb-montagem" id="choose-montagem">
-          <span class="lb-ico">🔧</span>
-          <span class="lb-txt"><strong>Montagem</strong><small>Equipe de instalação</small></span>
-        </button>
+      <div id="login-entrando" role="status" aria-live="polite" aria-busy="true">
+        <p>Entrando…</p>
       </div>
 
-      <!-- Passo 2a: login da gestão -->
-      <div id="login-gestao" class="hidden">
-        <div class="field">
-          <label for="login-user">Usuário</label>
-          <input type="text" id="login-user" placeholder="primeiro nome, minúsculo" autocomplete="username" autocapitalize="none">
+      <div id="login-portas" class="hidden">
+        <div id="login-google" class="login-google">
+          <p id="login-google-rotulo" class="login-google-rotulo">Entrar com Google</p>
+          <div id="login-google-botao"></div>
+          <p id="login-google-aviso" class="login-aviso hidden" role="status"></p>
         </div>
-        <div class="field mt-12">
-          <label for="login-pass">Senha</label>
-          <input type="password" id="login-pass" placeholder="sua senha" autocomplete="current-password">
+        <button type="button" id="login-abrir-senha" class="login-senha-toggle" aria-expanded="false" aria-controls="login-gestao">Não tem Google? Entrar com usuário e senha</button>
+
+        <!-- Senha da gestão, recolhida. O botão de cima abre. -->
+        <div id="login-gestao" class="hidden">
+          <div class="field">
+            <label for="login-user">Usuário</label>
+            <input type="text" id="login-user" placeholder="primeiro nome, minúsculo" autocomplete="username" autocapitalize="none">
+          </div>
+          <div class="field mt-12">
+            <label for="login-pass">Senha</label>
+            <input type="password" id="login-pass" placeholder="sua senha" autocomplete="current-password">
+          </div>
+          <button class="btn-primary w-100 mt-12" id="login-btn">Entrar</button>
+          <div id="login-error" class="login-error hidden"></div>
+          <button class="login-link" id="login-esqueci">Esqueci minha senha</button>
         </div>
-        <button class="btn-primary w-100 mt-12" id="login-btn">Entrar</button>
-        <div id="login-error" class="login-error hidden"></div>
-        <button class="login-link" id="login-esqueci">Esqueci minha senha</button>
-        <button class="login-voltar" data-login-voltar>← Voltar</button>
+
+        <div id="login-choose" class="login-choose">
+          <button class="login-big-btn lb-montagem" id="choose-montagem">
+            <span class="lb-ico">🔧</span>
+            <span class="lb-txt"><strong>Montagem</strong><small>Equipe de instalação</small></span>
+          </button>
+        </div>
       </div>
 
-      <!-- Passo 2b: escolher o nome do funcionário -->
+      <!-- Nome do funcionário, sem senha -->
       <div id="login-montagem" class="hidden">
         <p class="login-montagem-hint">Toque no seu nome:</p>
         <div id="montagem-nomes" class="montagem-nomes"></div>
@@ -204,6 +211,7 @@
   <script src="frases.js?v=v199"></script>
   <script src="privacidade-valores.js?v=v199"></script>
   <script src="store.js?v=v199"></script>
+  <script src="entrada-google.js?v=v199"></script>
   <script src="auth.js?v=v199"></script>
   <script src="operacao.js?v=v199"></script>
   <script src="operacao-revisao.js?v=v199"></script>
