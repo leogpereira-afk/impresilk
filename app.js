@@ -11500,20 +11500,14 @@ function aplicarCamposDoForm(form, valores) {
    ══════════════════════════════════════════════════════════════════════════ */
 /* ENTRADA COM GOOGLE. O crachá que o servidor devolve é o mesmo da senha
    (equipe-auth não muda). Quem já tem sessão útil entra como antes. Crachá
-   vencido ou ilegível sai antes do silêncio, senão o trecho veria a chave
-   antiga e não tentaria o Google. Crachá de toque no nome fica: o espelho
-   não vira gestão sozinho. */
+   que já está na chave, mesmo vencido, não é apagado nem trocado em silêncio:
+   a fila deste aparelho pode ser de quem estava aqui. A pessoa escolhe Google
+   ou senha, e aí a chave é substituída como no login de sempre. Crachá de
+   toque no nome também fica: o espelho não vira gestão sozinho. */
 const ESPERA_GOOGLE_MS = 8000;
 const AVISO_GOOGLE_ABRIR = 'Não consegui abrir o Google neste navegador. Entre com usuário e senha.';
 const AVISO_GOOGLE_BOTAO = 'Não consegui carregar o botão do Google. Entre com usuário e senha.';
 const MOTIVOS_ABRIR_SENHA = { pendente: 1, nao_vinculada: 1, desativada: 1, revogada: 1, sem_config: 1 };
-
-function sessaoGestaoUtil() {
-  if (typeof AUTH === 'undefined' || !AUTH.temCracha()) return false;
-  if (typeof crachaEhToque === 'function' && crachaEhToque()) return false;
-  const d = AUTH.dono();
-  return !!(d && d.usuario);
-}
 
 function mostrarEntrando(sim) {
   const box = $('#login-entrando');
@@ -11650,10 +11644,7 @@ function googleSemAuto() {
 
 function iniciarEntrada() {
   pintarLogoLogin();
-  if (typeof AUTH !== 'undefined' && AUTH.temCracha() && !sessaoGestaoUtil() && !(typeof crachaEhToque === 'function' && crachaEhToque())) {
-    AUTH.esquecer();
-  }
-  if (sessaoGestaoUtil() || (typeof crachaEhToque === 'function' && crachaEhToque())) {
+  if (typeof AUTH !== 'undefined' && AUTH.temCracha()) {
     mostrarEntrando(false);
     initLogin();
     if (!STATE.user) {

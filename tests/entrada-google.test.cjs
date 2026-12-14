@@ -151,6 +151,8 @@ test('a tela usa o sistema pcp, a chave do crachá e o teto de 8 segundos', () =
   const sw = ler('sw.js');
   const equipe = ler('equipe.js');
   assert.match(app, /EntradaGoogle\.entrarSistema\('pcp', 'impresilk_inst_cracha'\)/);
+  const boot = app.slice(app.indexOf('function iniciarEntrada'), app.indexOf("document.addEventListener('DOMContentLoaded', iniciarEntrada)"));
+  assert.doesNotMatch(boot, /AUTH\.esquecer/, 'crachá já gravado não sai em silêncio');
   assert.match(app, /const ESPERA_GOOGLE_MS = 8000/);
   assert.match(ler('entrada-google.js'), /setTimeout\(function \(\) \{ fim\(null\); \}, 8000\)/);
   assert.match(html, /Não tem Google\? Entrar com usuário e senha/);
