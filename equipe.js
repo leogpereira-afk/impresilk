@@ -523,6 +523,8 @@ function verFotoGrande(src) {
 function sairDoAparelho() {
   if (STORE.getQueue().length) { toast('Ainda há trabalho deste celular para enviar. Espere o sinal e confira no ☁️ antes de sair.', 'error'); return; }
   if (!confirm('Sair deste celular? As O.S. saem do aparelho e, para voltar, alguém da gestão precisa entrar com usuário e senha.')) return;
+  // Sair de propósito desliga a entrada automática do Google neste navegador.
+  if (typeof EntradaGoogle !== 'undefined') EntradaGoogle.aoSair();
   AUTH.esquecer(); STORE.limparCache(); STORE.setUser(null); STORE.setInstalador(null); location.reload();
 }
 

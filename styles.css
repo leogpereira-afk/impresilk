@@ -1136,6 +1136,19 @@ body:not(.equipe-app) #modal-os .modal-meta { white-space: nowrap; overflow: hid
   -webkit-background-clip: text; -webkit-text-fill-color: transparent;
 }
 .login-card .subtitle { font-size: .82rem; color: var(--muted); margin-bottom: 24px; }
+.login-entrando { text-align: center; color: var(--muted); font-size: 1rem; padding: 12px 0 8px; }
+.login-google { margin: 0 0 4px; }
+.login-google-rotulo { font-size: .95rem; font-weight: 700; color: var(--text); margin: 0 0 8px; }
+.login-google-botao { display: flex; justify-content: center; min-height: 44px; }
+.login-google-botao > div { max-width: 100%; }
+.login-senha-toggle {
+  display: block; width: 100%; min-height: 44px;
+  margin: 4px 0 8px; padding: 8px 2px;
+  background: none; border: none; color: var(--blue);
+  font: inherit; font-size: .9rem; font-weight: 600; line-height: 1.35;
+  text-align: left; white-space: normal; cursor: pointer;
+}
+.login-senha-toggle:hover { text-decoration: underline; }
 .login-error { background: #fef2f2; color: var(--red); border-radius: var(--radius-s); padding: 8px 12px; font-size: .82rem; margin-top: 8px; }
 
 .login-logo { display: block; height: 48px; width: auto; object-fit: contain; margin-bottom: 14px; }
