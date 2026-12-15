@@ -2994,6 +2994,9 @@ Deno.serve(async (req: Request) => {
            3. BUSCA (`escopo:'finalizadas'` + de/ate/q): historico sob demanda,
               paginado, sem entrar no cache do aparelho. */
         const PAGE = 150;
+        // O botão Verificar e os clientes antigos continuam recebendo o
+        // total exato. O sincronizador só consome registros e cursores.
+        const semTotal = body.semTotal === true;
         const agora = new Date().toISOString();
         const soExecucao = ehToqueNoNome;
         const podar = saida;
@@ -3016,7 +3019,7 @@ Deno.serve(async (req: Request) => {
             soExecucao,
             // 500 mudancas desde o cursor nao e "incremental": o cliente refaz completo.
             cheio: linhas.length >= 500,
-            total: await contarRegs("os"),
+            total: semTotal ? undefined : await contarRegs("os"),
           });
         }
 
@@ -3059,7 +3062,7 @@ Deno.serve(async (req: Request) => {
            cliente, endereco e contato, nao do documento de ninguem. */
         return resp({
           os: linhas.filter((r: any) => !soExecucao || daEquipe(r.registro)).map((r: any) => podar(r.registro)),
-          total: await contarRegs("os"),
+          total: semTotal ? undefined : await contarRegs("os"),
           nextAfter: linhas.length === PAGE ? linhas[linhas.length - 1].id : null,
           nextOffset: null,
           agora, escopo, dias, faixa, soExecucao,

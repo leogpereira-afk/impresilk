@@ -1143,7 +1143,7 @@ const STORE = (() => {
   }
 
   async function _pullIncremental(since, onRefresh) {
-    const res = await api({ action: 'list', since });
+    const res = await api({ action: 'list', semTotal: true, since });
     if (!res || !Array.isArray(res.os)) { _notifyListeners('pull-truncado', { paginas: 1 }); return { updated: false, incompleta: true }; }
     if (res.cheio) return { updated: false, cheio: true };
     const fila = getQueue();
@@ -1200,7 +1200,7 @@ const STORE = (() => {
     // nao altera a memoria; edicao feita durante a rede sera lida no merge.
     const remotas = new Map();
     const cursores = new Set();
-    let consulta = { action: 'list', escopo: 'recentes', dias: JANELA_LOCAL_DIAS };
+    let consulta = { action: 'list', semTotal: true, escopo: 'recentes', dias: JANELA_LOCAL_DIAS };
     let agora = '';
     for (let pagina = 0; ; pagina++) {
       const chave = JSON.stringify(consulta);
@@ -1262,7 +1262,7 @@ const STORE = (() => {
     if (_faixaHist) return _faixaHist;
     if (!navigator.onLine) return null;
     try {
-      const res = await api({ action: 'list', escopo: 'finalizadas', faixa: true, ate: '1900-01-01' });
+      const res = await api({ action: 'list', semTotal: true, escopo: 'finalizadas', faixa: true, ate: '1900-01-01' });
       if (res && res.faixa && res.faixa.de) _faixaHist = res.faixa;
     } catch { /* sem rede: os chips usam o que está no aparelho */ }
     return _faixaHist;
@@ -1270,12 +1270,19 @@ const STORE = (() => {
   async function buscarHistorico({ de = '', ate = '', q = '' } = {}) {
     if (!navigator.onLine) return { itens: [], offline: true };
     const itens = [];
-    let consulta = { action: 'list', escopo: 'finalizadas', de, ate, q };
+    let consulta = { action: 'list', semTotal: true, escopo: 'finalizadas', de, ate, q };
     let truncou = false;
     for (let pagina = 0; pagina < 5; pagina++) {
       const res = await api(consulta);
       if (!res || !Array.isArray(res.os)) break;
-      for (const o of res.os) { if (o && o.id) { itens.push(o); if (!getAllOS().some(x => x.id === o.id)) _osHistorico.set(o.id, o); } }
+      // Índice local à página. Uma edição durante a espera da próxima resposta
+      // precisa aparecer no índice antes de consultar o histórico novamente.
+      const idsLocais = new Set(getAllOS().map(o => o.id));
+      for (const o of res.os) {
+        if (!o || !o.id) continue;
+        itens.push(o);
+        if (!idsLocais.has(o.id)) _osHistorico.set(o.id, o);
+      }
       if (res.nextAfter == null) { truncou = false; break; }
       consulta = { ...consulta, after: res.nextAfter };
       truncou = true;

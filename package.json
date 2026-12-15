@@ -4,9 +4,14 @@
   "description": "PCP e instalações Impresilk — GitHub Pages e Supabase",
   "private": true,
   "scripts": {
+    "build": "node scripts/empacotar.cjs",
     "test": "node --test tests/*.test.cjs",
     "verificar": "node scripts/verificar.cjs",
     "preview:auditoria": "node scripts/preview-auditoria.cjs",
-    "test:kaizen": "node scripts/testar-kaizen.cjs"
+    "test:kaizen": "node scripts/testar-kaizen.cjs",
+    "test:dist": "PCP_BASELINE=dist node --test tests/sync.test.cjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

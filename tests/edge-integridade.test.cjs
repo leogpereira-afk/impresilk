@@ -559,3 +559,29 @@ test('toque em Pendente ou Retrabalho não desliga o Verificado; Instalado liga'
   assert.equal(r2.status, 200, r2.error);
   assert.equal(reg().itens[1].pronto, true, 'Instalado liga');
 });
+
+test('list semTotal dispensa a consulta extra, mas a contagem continua por padrão', async () => {
+  const e = await edge('pcp-sync',{pcp_registros:[row('exemplo',{cliente:'Fictício'})]});
+  const base = e.cliente.from.bind(e.cliente);
+  let contagens=0;
+  e.cliente.from = tabela => {
+    const q=base(tabela), selecionar=q.select.bind(q);
+    q.select=(colunas,opcoes)=>{
+      if(tabela==='pcp_registros' && opcoes?.count==='exact') contagens++;
+      return selecionar(colunas,opcoes);
+    };
+    return q;
+  };
+  for (const filtro of [{escopo:'recentes'},{since:'2026-01-01'},{escopo:'finalizadas'}]) {
+    const leve=await e.call({action:'list',...filtro,semTotal:true},{papel:'pcp'});
+    assert.equal(leve.status,200);
+    assert.equal(leve.total,undefined);
+    assert.equal(contagens,0);
+    const normal=await e.call({action:'list',...filtro},{papel:'pcp'});
+    assert.equal(contagens,1);
+    assert.ok(Number.isFinite(normal.total));
+    assert.deepEqual(leve.os,normal.os);
+    assert.equal(leve.nextAfter, normal.nextAfter);
+    contagens=0;
+  }
+});

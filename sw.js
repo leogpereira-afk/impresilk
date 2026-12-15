@@ -1,20 +1,53 @@
 // sw.js — Service worker: deixa o app abrir offline (casca/shell em cache).
 // Os DADOS continuam sincronizando pela fila do store.js; aqui só cuidamos
 // dos arquivos estáticos para o app carregar sem internet.
-const CACHE = 'impresilk-shell-v200';
+const CACHE = 'impresilk-shell-v201';
 // ?v= nos arquivos do shell: a CDN do GitHub Pages (Fastly) segurou um casa.js
 // velho por mais de uma hora depois do deploy (14/09/2026) enquanto servia os
 // outros novos. Com a versão na URL, cada publicação é um endereço novo para a
 // CDN. Regra de deploy: CACHE aqui, APP_VERSAO no config.js e o ?v= no
 // index.html/equipe.html sobem JUNTOS.
 const SHELL = [
-  'silk-design.css?v=v200', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v200', 'rotas.js?v=v200', 'rotas-ui.js?v=v200', 'rotas-sync.js?v=v200', 'rotas-equipe.js?v=v200', 'rotas-equipe.css?v=v200',
-  './', 'index.html', 'equipe.html', 'ranking.html', 'ranking.js?v=v200', 'ranking.css?v=v200', 'performance-dashboards.js?v=v200', 'performance-dashboards.css?v=v200', 'styles.css?v=v200', 'performance-layout.css?v=v200',
-  'config.js?v=v200', 'logo.js?v=v200', 'frases.js?v=v200', 'privacidade-valores.js?v=v200', 'store.js?v=v200', 'entrada-google.js?v=v200', 'auth.js?v=v200', 'operacao.js?v=v200', 'operacao-revisao.js?v=v200', 'divisao.js?v=v200', 'regras.js?v=v200', 'entrega-item.js?v=v200', 'conferencia-entrega.js?v=v200', 'conferencia-entrega-ui.js?v=v200', 'controle-entrega-ui.js?v=v200', 'diagnostico-itens.js?v=v200', 'alertas-sync.js?v=v200', 'relatorios-pcp.js?v=v200', 'app.js?v=v200', 'casa.js?v=v200', 'demandas.js?v=v200', 'demandas.css?v=v200', 'comissao.js?v=v200', 'comissao-ui.js?v=v200', 'performance.js?v=v200', 'perdas.js?v=v200', 'alocacao-ui.js?v=v200', 'lote.js?v=v200', 'entregas-os.js?v=v200', 'relatorios-entregas.js?v=v200', 'equipe.js?v=v200',
+  'silk-design.css?v=v201', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v201', 'rotas.js?v=v201', 'rotas-ui.js?v=v201', 'rotas-sync.js?v=v201', 'rotas-equipe.js?v=v201', 'rotas-equipe.css?v=v201',
+  './', 'index.html', 'equipe.html', 'ranking.html', 'ranking.js?v=v201', 'ranking.css?v=v201', 'performance-dashboards.js?v=v201', 'performance-dashboards.css?v=v201', 'styles.css?v=v201', 'performance-layout.css?v=v201',
+  'config.js?v=v201', 'logo.js?v=v201', 'frases.js?v=v201', 'privacidade-valores.js?v=v201', 'store.js?v=v201', 'entrada-google.js?v=v201', 'auth.js?v=v201', 'operacao.js?v=v201', 'operacao-revisao.js?v=v201', 'divisao.js?v=v201', 'regras.js?v=v201', 'entrega-item.js?v=v201', 'conferencia-entrega.js?v=v201', 'conferencia-entrega-ui.js?v=v201', 'controle-entrega-ui.js?v=v201', 'diagnostico-itens.js?v=v201', 'alertas-sync.js?v=v201', 'relatorios-pcp.js?v=v201', 'app.js?v=v201', 'casa.js?v=v201', 'demandas.js?v=v201', 'demandas.css?v=v201', 'comissao.js?v=v201', 'comissao-ui.js?v=v201', 'performance.js?v=v201', 'perdas.js?v=v201', 'alocacao-ui.js?v=v201', 'lote.js?v=v201', 'entregas-os.js?v=v201', 'relatorios-entregas.js?v=v201', 'equipe.js?v=v201',
   'manifest.json', 'icon.svg', 'favicon.svg',
   // Logos das 10 equipes (29/09/2026): arquivo do site, não da configuração.
   'equipe-aguia.webp', 'equipe-leao.webp', 'equipe-pantera.webp', 'equipe-lobo.webp', 'equipe-tigre.webp', 'equipe-falcao.webp', 'equipe-carcara.webp', 'equipe-onca.webp', 'equipe-lobo-guara.webp', 'equipe-touro.webp'
 ];
+
+// O empacotador assina os bytes finais, inclusive o HTML de cada entrada.
+// Sem mapa ou suporte a integridade, mantém a recarga integral da origem.
+const INTEGRIDADE = null;
+
+async function gravarNucleo(c, core) {
+  if (!INTEGRIDADE || !('integrity' in Request.prototype)) {
+    await c.addAll(core.map(u => new Request(u, { cache: 'reload' })));
+    return;
+  }
+  const pedidos = core.map(u => {
+    const integrity = INTEGRIDADE[u];
+    if (!integrity) throw Error('Arquivo da casca sem integridade: ' + u);
+    // A página acabou de carregar vários dos scripts e estilos. Os endereços
+    // sem versão continuam pedindo atualização mesmo dentro do max-age.
+    return new Request(u, { integrity, cache: u.includes('?v=') ? 'default' : 'reload' });
+  });
+  try {
+    await c.addAll(pedidos);
+  } catch {
+    // Só no erro, identificar sem rede o que falta ou não bate com o mapa.
+    // O segundo addAll revalida a integridade inclusive nos acertos. Se
+    // falhar, não há ativação parcial nem exclusão da versão anterior.
+    const segunda = await Promise.all(pedidos.map(async pedido => {
+      try {
+        const local = await fetch(new Request(pedido, { mode: 'same-origin', cache: 'only-if-cached' }));
+        if (local.ok) return new Request(pedido, { cache: 'force-cache' });
+      } catch { /* divergente ou ausente */ }
+      return new Request(pedido, { cache: 'reload' });
+    }));
+    await c.addAll(segunda);
+  }
+}
 
 // Grava a casca da versão. Usado no install e para recompor o cache quando
 // outro sistema da mesma origem o apagou (ver o fetch).
@@ -26,10 +59,7 @@ async function guardarCasca() {
   // CDN: allSettled — falha de rede externa não bloqueia a instalação.
   const core = SHELL.filter(u => !u.startsWith('http'));
   const cdn  = SHELL.filter(u => u.startsWith('http'));
-  // cache:'reload' por arquivo: sem isto o SW guarda o que estava no cache
-  // HTTP do navegador (o Pages manda max-age=600) e passa a SERVIR a versão
-  // velha até o próximo bump — a equipe não recebe a correção recém-publicada.
-  await c.addAll(core.map(u => new Request(u, { cache: 'reload' })));
+  await gravarNucleo(c, core);
   await Promise.allSettled(cdn.map(u => c.add(u)));
 }
 

@@ -311,3 +311,53 @@ test('5xx continua sendo tratado como rede: para o ciclo e guarda tudo', async (
   assert.equal(enviados.join(','), 'a', 'queda de rede não martela o servidor com o resto da fila');
   assert.equal(s.getQueue().length, 2);
 });
+
+// Registros sintéticos. O índice é reconstruído depois de cada resposta,
+// inclusive se outra aba ou a fila mudou a lista durante a paginação.
+test('histórico usa uma leitura da lista por página e conserva a edição local', async () => {
+  const perguntas = [];
+  const o = store({ lista: [{id:'fixa', cliente:'local'}], responder: q => {
+    perguntas.push(q);
+    return q.after
+      ? {os:[{id:'fixa',cliente:'antiga'},{id:'nova',cliente:'antiga'}, {id:'depois'}]}
+      : {os:Array.from({length:150},(_,i)=>({id:'teste'+i})),nextAfter:'ultima'};
+  }});
+  await o.s.pronto();
+  let leituras = 0;
+  const ler = o.ctx.localStorage.getItem;
+  o.ctx.localStorage.getItem = k => {
+    if (k === 'impresilk_inst_user') leituras++;
+    return ler(k);
+  };
+  const carregada = o.s.getAllOS();
+  const fetch = o.ctx.fetch;
+  o.ctx.fetch = (...args) => {
+    if (perguntas.length === 1) carregada.push({id:'nova',cliente:'edição pendente'});
+    return fetch(...args);
+  };
+  leituras = 0;
+  const encontrados = await o.s.buscarHistorico({q:'fictício'});
+  assert.equal(leituras,2);
+  assert.equal(encontrados.itens.length,153);
+  assert.equal(o.s.historico().length,151);
+  assert.equal(o.s.getOS('nova').cliente,'edição pendente');
+  assert.equal(o.s.getOS('fixa').cliente,'local');
+  assert.equal(perguntas.length,2);
+  assert.ok(perguntas.every(q=>q.semTotal===true));
+});
+
+test('sincronização dispensa contagem global sem mudar o botão de verificação', async () => {
+  const perguntas=[];
+  const o=store({responder:q=>{perguntas.push(q);return {os:[],agora:new Date().toISOString()};}});
+  await o.s.pronto();
+  await o.s.pull();
+  await o.s.pull();
+  await o.s.faixaHistorico();
+  await o.s.api({action:'list'});
+  assert.equal(perguntas.length,4);
+  assert.equal(perguntas[0].escopo,'recentes');
+  assert.ok(perguntas[1].since);
+  assert.ok(perguntas[2].faixa);
+  assert.ok(perguntas.slice(0,3).every(q=>q.semTotal===true));
+  assert.equal(perguntas[3].semTotal,undefined);
+});
