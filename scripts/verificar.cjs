@@ -14,5 +14,8 @@ for(const file of readdirSync('.').filter(f=>f.endsWith('.js'))) {
   const r=spawnSync(process.execPath,['--check',file],{stdio:'inherit'});if(r.status)process.exit(r.status);
 }
 const tests=readdirSync('tests').filter(f=>f.endsWith('.test.cjs')).map(f=>'tests/'+f);
-const r=spawnSync(process.execPath,['--test',...tests],{stdio:'inherit',env:{...process.env,TZ:'America/Sao_Paulo'}});
+// Permite limitar o uso de CPU em máquinas compartilhadas, sem omitir testes.
+const limite=process.env.PCP_TEST_CONCURRENCY;
+const opcoes=limite ? ['--test-concurrency='+limite] : [];
+const r=spawnSync(process.execPath,['--test',...opcoes,...tests],{stdio:'inherit',env:{...process.env,TZ:'America/Sao_Paulo'}});
 process.exit(r.status ?? 1);

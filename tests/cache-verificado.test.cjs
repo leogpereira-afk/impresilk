@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const fonte = readFileSync(path.join(__dirname, '../sw.js'), 'utf8');
 
 // Recursos e endereços simulados. Nenhuma chamada de rede.
-function simular({falhas = 0, assinatura = true} = {}) {
+function simular({falhas = 0, assinatura = true, desatualizado = ''} = {}) {
   const escopo = 'https://exemplo.invalid/pcp/';
   const nomes = [...fonte.match(/const SHELL = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m=>m[1]);
   const hashes = Object.fromEntries(nomes.map(n=>[n,'sha256-'+Buffer.from(n).toString('base64')]));
@@ -16,7 +16,14 @@ function simular({falhas = 0, assinatura = true} = {}) {
   class Pedido extends Request {
     constructor(u, opcoes) { super(typeof u === 'string' ? new URL(u, escopo) : u, opcoes); }
   }
+  const apagados = [];
   const cache = {
+    match: async caminho => {
+      const chave = caminho.split('?')[0];
+      const arquivo = chave === './' ? 'index.html' : chave;
+      const corpo = readFileSync(path.join(__dirname, '..', arquivo), 'utf8');
+      return new Response(chave === desatualizado ? corpo.replace(/v[0-9]+/g, 'v000') : corpo);
+    },
     addAll: async pedidos => {
       lotes.push(pedidos);
       if (lotes.length <= falhas) throw Error('lote incompleto');
@@ -29,7 +36,7 @@ function simular({falhas = 0, assinatura = true} = {}) {
       addEventListener: (tipo, fn) => { eventos[tipo]=fn; },
       skipWaiting: () => { ativou=true; }
     },
-    caches: {open:async()=>cache},
+    caches: {open:async()=>cache, delete:async k=>apagados.push(k)},
     fetch: async req => {
       leituras.push(req);
       if (req.url.includes('/store.js?')) throw Error('hash divergente');
@@ -41,7 +48,7 @@ function simular({falhas = 0, assinatura = true} = {}) {
     eventos.install({waitUntil: p => { trabalho=p; }});
     await trabalho;
   };
-  return {instalar, lotes, leituras, nomes, hashes, ativou:()=>ativou};
+  return {instalar, apagados, lotes, leituras, nomes, hashes, ativou:()=>ativou};
 }
 
 test('casca publicada confere o conteúdo e reutiliza só arquivos versionados', async () => {
@@ -97,3 +104,12 @@ test('o empacotador assina os bytes finais e reprova uma casca incompleta', () =
   itens.delete('teste.js');
   assert.throws(()=>inserirMapa(sw,itens),/Faltou publicar/);
 });
+
+for (const arquivo of ['config.js','./','index.html','ranking.html','equipe.html']) {
+  test('sem manifesto, uma versão anterior em ' + arquivo + ' impede a troca do cache', async () => {
+    const t=simular({assinatura:false,desatualizado:arquivo});
+    await assert.rejects(t.instalar(), /Versão incompatível/);
+    assert.equal(t.ativou(),false);
+    assert.deepEqual(t.apagados,[fonte.match(/const CACHE = '([^']+)'/)[1]]);
+  });
+}

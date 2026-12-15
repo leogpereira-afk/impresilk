@@ -1,16 +1,16 @@
 // sw.js — Service worker: deixa o app abrir offline (casca/shell em cache).
 // Os DADOS continuam sincronizando pela fila do store.js; aqui só cuidamos
 // dos arquivos estáticos para o app carregar sem internet.
-const CACHE = 'impresilk-shell-v201';
+const CACHE = 'impresilk-shell-v202';
 // ?v= nos arquivos do shell: a CDN do GitHub Pages (Fastly) segurou um casa.js
 // velho por mais de uma hora depois do deploy (14/09/2026) enquanto servia os
 // outros novos. Com a versão na URL, cada publicação é um endereço novo para a
 // CDN. Regra de deploy: CACHE aqui, APP_VERSAO no config.js e o ?v= no
 // index.html/equipe.html sobem JUNTOS.
 const SHELL = [
-  'silk-design.css?v=v201', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v201', 'rotas.js?v=v201', 'rotas-ui.js?v=v201', 'rotas-sync.js?v=v201', 'rotas-equipe.js?v=v201', 'rotas-equipe.css?v=v201',
-  './', 'index.html', 'equipe.html', 'ranking.html', 'ranking.js?v=v201', 'ranking.css?v=v201', 'performance-dashboards.js?v=v201', 'performance-dashboards.css?v=v201', 'styles.css?v=v201', 'performance-layout.css?v=v201',
-  'config.js?v=v201', 'logo.js?v=v201', 'frases.js?v=v201', 'privacidade-valores.js?v=v201', 'store.js?v=v201', 'entrada-google.js?v=v201', 'auth.js?v=v201', 'operacao.js?v=v201', 'operacao-revisao.js?v=v201', 'divisao.js?v=v201', 'regras.js?v=v201', 'entrega-item.js?v=v201', 'conferencia-entrega.js?v=v201', 'conferencia-entrega-ui.js?v=v201', 'controle-entrega-ui.js?v=v201', 'diagnostico-itens.js?v=v201', 'alertas-sync.js?v=v201', 'relatorios-pcp.js?v=v201', 'app.js?v=v201', 'casa.js?v=v201', 'demandas.js?v=v201', 'demandas.css?v=v201', 'comissao.js?v=v201', 'comissao-ui.js?v=v201', 'performance.js?v=v201', 'perdas.js?v=v201', 'alocacao-ui.js?v=v201', 'lote.js?v=v201', 'entregas-os.js?v=v201', 'relatorios-entregas.js?v=v201', 'equipe.js?v=v201',
+  'silk-design.css?v=v202', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v202', 'rotas.js?v=v202', 'rotas-ui.js?v=v202', 'rotas-sync.js?v=v202', 'rotas-equipe.js?v=v202', 'rotas-equipe.css?v=v202',
+  './', 'index.html', 'equipe.html', 'ranking.html', 'ranking.js?v=v202', 'ranking.css?v=v202', 'performance-dashboards.js?v=v202', 'performance-dashboards.css?v=v202', 'styles.css?v=v202', 'performance-layout.css?v=v202',
+  'config.js?v=v202', 'logo.js?v=v202', 'frases.js?v=v202', 'privacidade-valores.js?v=v202', 'store.js?v=v202', 'entrada-google.js?v=v202', 'auth.js?v=v202', 'operacao.js?v=v202', 'operacao-revisao.js?v=v202', 'divisao.js?v=v202', 'regras.js?v=v202', 'entrega-item.js?v=v202', 'conferencia-entrega.js?v=v202', 'conferencia-entrega-ui.js?v=v202', 'controle-entrega-ui.js?v=v202', 'diagnostico-itens.js?v=v202', 'alertas-sync.js?v=v202', 'relatorios-pcp.js?v=v202', 'app.js?v=v202', 'casa.js?v=v202', 'demandas.js?v=v202', 'demandas.css?v=v202', 'comissao.js?v=v202', 'comissao-ui.js?v=v202', 'performance.js?v=v202', 'perdas.js?v=v202', 'alocacao-ui.js?v=v202', 'lote.js?v=v202', 'entregas-os.js?v=v202', 'relatorios-entregas.js?v=v202', 'equipe.js?v=v202',
   'manifest.json', 'icon.svg', 'favicon.svg',
   // Logos das 10 equipes (29/09/2026): arquivo do site, não da configuração.
   'equipe-aguia.webp', 'equipe-leao.webp', 'equipe-pantera.webp', 'equipe-lobo.webp', 'equipe-tigre.webp', 'equipe-falcao.webp', 'equipe-carcara.webp', 'equipe-onca.webp', 'equipe-lobo-guara.webp', 'equipe-touro.webp'
@@ -66,6 +66,28 @@ async function guardarCasca() {
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
     await guardarCasca();
+    // A publicação de originais não tem o mapa do empacotador. Uma
+    // resposta HTTP 200 ainda pode ser a página ou configuração antiga.
+    // Confira o lote local antes de substituir a instalação em uso.
+    if (!INTEGRIDADE) {
+      const c = await caches.open(CACHE);
+      const versao = CACHE.split('-').pop();
+      const config = 'config.js?v=' + versao;
+      try {
+        for (const url of [config, './', 'index.html', 'equipe.html', 'ranking.html']) {
+          const arquivo = await c.match(url);
+          const texto = arquivo && await arquivo.text();
+          const bate = texto && (url === config
+            ? /const APP_VERSAO = '([^']+)'/.exec(texto)?.[1] === versao
+            : texto.includes('src="' + config + '"') &&
+              [...texto.matchAll(/(?:src|href)="[^"]+\?v=(v\d+)"/g)].every(m => m[1] === versao));
+          if (!bate) throw Error('Versão incompatível no cache de ' + url);
+        }
+      } catch (erro) {
+        await caches.delete(CACHE);
+        throw erro;
+      }
+    }
     self.skipWaiting();
   })());
 });

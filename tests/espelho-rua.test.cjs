@@ -245,3 +245,27 @@ test('espelho: O.S. que voltou ontem e só falta finalizar fica em Hoje, não em
   assert.deepEqual(g.hoje.map(o => o.id), ['v']);
   assert.equal(g.vencidas.length, 0);
 });
+
+test('espelho sinaliza envio anterior apenas na ficha afetada e preserva a consulta', () => {
+  const t = espelho({lista:[osRua('A'), osRua('B')]});
+  t.run("STORE.avisoEdicaoAnterior = id => id==='A' ? 'Sincronize' : ''");
+  t.run("openModal(STORE.getOS('A'))");
+  assert.equal(t.run('EQ.modalId'), null);
+  assert.deepEqual(t.toasts, ['Sincronize']);
+  t.run("openModal(STORE.getOS('B'))");
+  assert.equal(t.run('EQ.modalId'), 'B');
+  assert.equal(t.salvas.length, 0);
+  const leitura = espelho({lista:[osRua('A')]});
+  leitura.run("EQ.comercial = true; STORE.avisoEdicaoAnterior = () => 'Sincronize'; openModal(STORE.getOS('A'))");
+  assert.equal(leitura.run('EQ.modalId'), 'A');
+  assert.equal(leitura.salvas.length, 0);
+});
+
+test('fechar a ficha mantém o rascunho se uma gravação anterior ainda impede o envio', () => {
+  const t=espelho({lista:[osRua('A')]});
+  t.run("openModal(STORE.getOS('A')); setF('obsTecnicas','anotação de teste'); STORE.saveOS=()=>false; closeModal()");
+  assert.equal(t.run('EQ.modalId'),'A');
+  assert.equal(t.run('_draft.obsTecnicas'),'anotação de teste');
+  assert.equal(t.run('_dirty'),true);
+  assert.match(t.toasts.at(-1),/aberta/);
+});

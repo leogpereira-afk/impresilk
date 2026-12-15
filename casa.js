@@ -3256,7 +3256,12 @@ async function gravarUmaEsperandoCasa(S, os, o = {}) {
   const resultado = new Promise(r => { fim = r; });
   const w = { equipe: listaCruaCasa(os.equipe), feito: false, fim: r => { if (w.feito) return; w.feito = true; if (_convEsperas.get(os.id) === w) _convEsperas.delete(os.id); fim(r); } };
   _convEsperas.set(os.id, w);
-  try { S.saveOS(os); }
+  try {
+    if (S.saveOS(os) === false) {
+      w.fim({estado: 'recusada', motivo: 'Sincronize a alteração anterior no perfil de origem e atualize a lista.'});
+      return resultado;
+    }
+  }
   catch (e) { w.fim({ estado: 'recusada', motivo: 'Não deu para guardar neste aparelho: ' + String((e && e.message) || e) }); return resultado; }
   if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
     w.fim({ estado: 'na-fila', semResposta: true, motivo: 'Sem internet: a troca ficou na fila deste aparelho e vai na próxima sincronização.' });

@@ -394,3 +394,29 @@ test('F23: o celular do instalador (equipe.js) não muda: a ficha dele não tem 
   assert.deepEqual(scripts, ['config', 'logo', 'frases', 'privacidade-valores', 'store', 'entrada-google', 'auth', 'operacao', 'entrega-item', 'rotas', 'rotas-equipe', 'equipe']);
   assert.doesNotMatch(ler('equipe.js'), /etapasDaFicha|ficha-etapa|fe-passo|irParaEtapaFicha/);
 });
+
+test('a gestão aguarda a edição anterior só na ficha afetada e mantém a consulta', () => {
+  const t = tela({papel:'pcp', lista:[osBase(), osBase({id:'f2'})]});
+  t.run("STORE.avisoEdicaoAnterior = id => id==='f1' ? 'Sincronize' : ''");
+  t.abrirOS('f1');
+  assert.equal(t.run('STATE.modalOSId'), null);
+  assert.deepEqual(js(t.toasts), [['Sincronize', 'error']]);
+  t.abrirOS('f2');
+  assert.equal(t.run('STATE.modalOSId'), 'f2');
+  assert.equal(t.salvos.length, 0);
+  const leitura = tela({papel:'comercial', lista:[osBase()]});
+  leitura.run("STORE.avisoEdicaoAnterior = () => 'Sincronize'");
+  leitura.abrirOS('f1');
+  assert.equal(leitura.run('STATE.modalOSId'), 'f1');
+  assert.equal(leitura.salvos.length, 0);
+});
+
+test('gestão mantém a ficha editada ao falhar a gravação no fechamento', () => {
+  const t=tela({papel:'pcp',lista:[osBase()]});
+  t.abrirOS('f1');
+  t.run("_modalDraft.obsTecnicas='anotação de teste'; markDirty(); STORE.saveOS=()=>false; closeModal()");
+  assert.equal(t.run('STATE.modalOSId'),'f1');
+  assert.equal(t.run('_modalDraft.obsTecnicas'),'anotação de teste');
+  assert.equal(t.run('_modalDirty'),true);
+  assert.match(t.toasts.at(-1)[0],/aberta/);
+});

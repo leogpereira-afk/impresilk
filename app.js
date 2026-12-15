@@ -1560,6 +1560,8 @@ let _modalBlocoForcado = null; // bloco a abrir por escolha do usuário (botões
 
 function openModal(os, blocoForcado) {
   if (!os) { toast('O.S não encontrada.', 'error'); return; }
+  const aviso = STORE.avisoEdicaoAnterior?.(os.id);
+  if (aviso && !os.finalizadaEm && podeEditar()) { toast(aviso, 'error'); return; }
   /* A ETAPA DA FICHA (F23). O alvo (bloco ou etapa) escolhe a etapa; sem
      alvo, a ficha que já estava aberta nesta O.S. (o conflito recarrega por
      aqui) fica onde estava, e a que abre agora começa pela que a situação
@@ -1601,7 +1603,7 @@ function openModal(os, blocoForcado) {
 
 function closeModal() {
   divisaoAoFecharFicha();
-  if (_modalDirty) saveDraft();
+  if (_modalDirty && saveDraft() === false) return false;
   _audOS = null;   // o histórico relê do servidor na próxima abertura
   // A montagem da equipe e da divisão desta ficha acaba aqui (a divisão em envio espera a resposta).
   if (typeof ALOCUI !== 'undefined' && _modalDraft && !_fichaDivEnviando) { const k = chavesFicha(_modalDraft.id); ALOCUI.esquecer(k.eq); ALOCUI.esquecer(k.div); }
@@ -1658,7 +1660,11 @@ function saveDraft() {
   // rascunho com ele mesmo fechava o período sem data final.
   if (_modalDraft.paradoClienteEm) OPERACAO.fecharParadoPorAgenda(_modalDraft, _modalAgendaSalva, nowISO(), STATE.user.nome);
   registrarEtapa(_modalDraft); // histórico de transições (lead time por etapa)
-  STORE.saveOS(_modalDraft);
+  if (STORE.saveOS(_modalDraft) === false) {
+    _modalDirty = true;
+    toast('A ficha continua aberta. Copie o que digitou antes de atualizar. Sincronize a alteração anterior no perfil de origem.', 'error');
+    return false;
+  }
   _modalAgendaSalva = OPERACAO.agendaCompleta(_modalDraft);
   _modalDirty = false;
 

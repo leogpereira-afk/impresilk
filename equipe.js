@@ -949,6 +949,8 @@ function aoVoltar() {
 /* ── Modal (só execução) ─────────────────────────────────────────────────── */
 function openModal(os) {
   if (!os) { toast('O.S não encontrada.', 'error'); return; }
+  const aviso = STORE.avisoEdicaoAnterior?.(os.id);
+  if (aviso && !EQ.comercial && !os.finalizadaEm) { toast(aviso, 'error'); return; }
   _draft = JSON.parse(JSON.stringify(os));
   _dirty = false; EQ.modalId = os.id; EQ.tentouFinalizar = null; EQ.parte = null;
   renderModal();
@@ -957,7 +959,7 @@ function openModal(os) {
 }
 // veioDoVoltar === true: o voltar do navegador já tirou a entrada do histórico.
 function closeModal(veioDoVoltar) {
-  if (_dirty) save();
+  if (_dirty && save() === false) return false;
   $('#modal-overlay').classList.add('hidden');
   EQ.modalId = null; _draft = null; EQ.tentouFinalizar = null; EQ.parte = null;
   if (veioDoVoltar !== true) desempilharFicha();
@@ -976,7 +978,11 @@ function save() {
       !(typeof _draft.rev === 'number' && _draft.rev >= atual.rev)) _draft.rev = atual.rev;
   _draft.atualizadoEm = nowISO();
   _draft.atualizadoPor = EQ.instalador;
-  STORE.saveOS(_draft);
+  if (STORE.saveOS(_draft) === false) {
+    _dirty = true;
+    toast('A ficha continua aberta. Copie o que digitou antes de atualizar. Sincronize a alteração anterior no perfil de origem.', 'error');
+    return false;
+  }
   _dirty = false;
 }
 function setF(path, v) {
@@ -1941,6 +1947,8 @@ function enviarLimpeza() {
   if (faltam) f.push(faltam === 1 ? 'responder 1 pergunta' : `responder ${faltam} perguntas`);
   if (!est.fotos.length) f.push('foto do carro');
   if (f.length) { toast('Falta: ' + f.join(', '), 'error'); return; }
+  const aviso = g.os.map(o => STORE.avisoEdicaoAnterior?.(o.id)).find(Boolean);
+  if (aviso) { toast(aviso, 'error'); return; }
   const n = salvarLimpezaCarro(g, est);
   fecharLimpeza();
   if (n) toast(`Limpeza registrada · ${n} O.S`, 'success');
@@ -1962,7 +1970,7 @@ function salvarLimpezaCarro(g, est) {
       dia: g.dia, veiculo: g.veiculo, em: agora, por: EQ.instalador,
     };
     os.atualizadoEm = agora; os.atualizadoPor = EQ.instalador;
-    STORE.saveOS(os); n++;
+    if (STORE.saveOS(os) !== false) n++;
   }
   return n;
 }

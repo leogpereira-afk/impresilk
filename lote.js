@@ -793,7 +793,9 @@ const LOTE = (() => {
     return resultado;
   }
   async function gravarEsperando(S, nova, o = {}) {
-    try { S.saveOS(nova); }
+    try {
+      if (S.saveOS(nova) === false) return {estado: 'recusada', motivo: 'Esta linha não foi salva. Sincronize a alteração anterior no perfil de origem e atualize a lista.'};
+    }
     catch (e) { return {estado: 'recusada', motivo: 'Não deu para guardar neste aparelho: ' + String((e && e.message) || e)}; }
     return esperarResposta(S, nova.id, nova.atualizadoEm, o);
   }
@@ -1098,7 +1100,7 @@ const LOTE = (() => {
     const erro = mudar(nova);
     if (erro) return erro;
     nova.atualizadoEm = emUnico(); nova.atualizadoPor = nomeUsuario();
-    S.saveOS(nova);
+    if (S.saveOS(nova) === false) return 'Sincronize a alteração anterior no perfil de origem e atualize a lista.';
     return '';
   }
   /* Abonar, revogar, anular uma O.S.; registrar a ocorrência em todas as O.S.

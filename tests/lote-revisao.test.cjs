@@ -448,3 +448,19 @@ test('revisão: o Desfazer sem internet deixa a O.S. "a lançar" na cópia local
   assert.match((await b.json(`LOTE.desfazer(${JSON.stringify(rel.id)})`)).erro, /Nada a desfazer/);
   b.fechar();
 });
+
+test('Fechar o dia não confirma nem substitui uma edição anterior em espera',async()=>{
+  const b=await montar({os:[pcpFim('p1')]});
+  try{
+    await b.run("LOTE.abrir({modo:'dia',dia:'2026-09-29'})");
+    await naoEConfirma(b,'p1');
+    b.nav.onLine=false;
+    b.ctx.AUTH={dono:()=>({usuario:'ficticio',papel:'pcp'})};
+    const fila=JSON.stringify([{action:'upsert',os:{...pcpFim('p1'),obsTecnicas:'Nota pendente'},fila:'anterior'}]);
+    b.guard.set('impresilk_inst_fila',fila);
+    const rel=await salvar(b);
+    assert.equal(estadoDe(rel,'p1'),'recusada');
+    assert.match(itemDe(rel,'p1').motivo,/Sincronize/);
+    assert.equal(b.guard.get('impresilk_inst_fila'),fila);
+  } finally { b.fechar(); }
+});

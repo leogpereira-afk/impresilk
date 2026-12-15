@@ -9,6 +9,7 @@ const STORE = (() => {
     USER:       'impresilk_inst_user',
     INSTALADOR: 'impresilk_inst_instalador',
     FILA:       'impresilk_inst_fila',
+    CONFERIR:   'impresilk_inst_conferir_edicoes',
     LASTSYNC:   'impresilk_inst_lastsync',
     VALORES:    'impresilk_inst_valores',
     ELENCO:     'impresilk_inst_elenco',
@@ -174,24 +175,130 @@ const STORE = (() => {
   // vezes seguidas) para não escrever a lista inteira a cada mexida.
   function _persistirOS() {
     if (_osTimer) clearTimeout(_osTimer);
-    _osTimer = setTimeout(async () => {
-      _osTimer = null;
-      if (_semIDB) { lsSet(K.OS, _osMem || []); return; }
-      try {
-        const db = await _openDB();
-        await new Promise((resolve, reject) => {
-          const tx = db.transaction('os', 'readwrite');
-          tx.objectStore('os').put(_osMem || [], 'lista');
-          tx.oncomplete = resolve;
-          tx.onerror    = e => reject(e.target.error);
-        });
-      } catch (e) {
-        // Disco cheio de verdade (ou IndexedDB indisponível): avisa a tela em
-        // vez de perder a gravação em silêncio, como acontecia antes.
-        console.error('[store] falha ao gravar as O.S no IndexedDB', e);
-        if (!_baseFechada) _notifyListeners('quota', null);
+    _osTimer = setTimeout(() => { _osTimer = null; _gravarOSAgora(); }, 250);
+  }
+
+  async function _gravarOSAgora(lista = _osMem || []) {
+    if (_baseFechada) return;
+    if (_semIDB) { lsSet(K.OS, lista); return; }
+    try {
+      const db = await _openDB();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('os', 'readwrite');
+        tx.onabort = () => reject(tx.error || new Error('Gravação da lista interrompida'));
+        tx.objectStore('os').put(lista, 'lista');
+        tx.oncomplete = resolve;
+        tx.onerror    = e => reject(e.target.error);
+      });
+    } catch (e) {
+      // Disco cheio de verdade (ou IndexedDB indisponível): avisa a tela em
+      // vez de perder a gravação em silêncio, como acontecia antes.
+      console.error('[store] falha ao gravar as O.S no IndexedDB', e);
+      if (!_baseFechada) _notifyListeners('quota', null);
+    }
+  }
+
+  // A fila é comum ao aparelho. Identifique a sessão que produziu a edição,
+  // sem guardar o crachá e sem usar o nome de exibição como identificador.
+  function _autorLocalOS() {
+    const d = typeof AUTH !== 'undefined' && typeof AUTH.dono === 'function' && AUTH.dono({aceitarVencido:true});
+    if (!d || !d.papel || !(d.id || d.usuario) || (d.vencido && d.papel !== 'montagem')) return null;
+    return { chave: JSON.stringify([d.papel, d.id || null, d.id ? null : d.usuario, !!d.montagemIndividual]),
+      gestao: d.papel === 'admin' || d.papel === 'pcp' };
+  }
+
+  // A gestão pode concluir o envio da montagem ao reautorizar o celular
+  // (equipe.js). Em outro perfil a edição fica na fila do autor.
+  function _podeTransmitirPendencia(item) {
+    if (!item.autorLocal) return true;
+    const autor = _autorLocalOS();
+    if (item.autorLocal === autor?.chave) return true;
+    if (!autor?.gestao) return false;
+    try { return JSON.parse(item.autorLocal)[0] === 'montagem'; }
+    catch { return false; }
+  }
+
+  // O lote anterior à identificação local pode conter uma edição mais nova
+  // que o disco. A ficha nunca usa o texto da fila nem assume a sua autoria.
+  // Se a resposta do envio for mais recente, aguarde a cópia lida do servidor.
+  // Conserve o aviso entre a confirmação e a próxima leitura da lista,
+  // mesmo ao fechar a aba. Apenas o identificador e o horário antigo.
+  const _conferirEdicaoAnterior = new Map();
+  // Cartões que atualizam a própria referência antes de chamar saveOS
+  // recebem uma cópia até a leitura segura da ordem anterior.
+  const _leituraIsolada = new Set();
+  function _lerAvisos() {
+    const pares = lsGet(K.CONFERIR, []);
+    return new Map(Array.isArray(pares) ? pares.filter(p => Array.isArray(p) && p.length === 2) : []);
+  }
+  function _registrarAviso(id, instante) {
+    const avisos = _lerAvisos();
+    if (instante === null) {
+      avisos.delete(id); _conferirEdicaoAnterior.delete(id); _leituraIsolada.delete(id);
+    } else {
+      avisos.set(id, instante); _conferirEdicaoAnterior.set(id, instante); _leituraIsolada.add(id);
+    }
+    if (avisos.size) lsSet(K.CONFERIR, [...avisos]);
+    else { try { localStorage.removeItem(K.CONFERIR); } catch {} }
+  }
+  function avisoEdicaoAnterior(id, fila = getQueue()) {
+    if (!id) return '';
+    if (Array.isArray(fila) && fila.some(x => x?.action === 'upsert' && x.os?.id === id && !x.autorLocal)) {
+      return 'Há uma alteração sem autoria confirmada. Sincronize no perfil de origem e atualize a lista antes de editar esta ficha.';
+    }
+    const instante = _lerAvisos().get(id) ?? _conferirEdicaoAnterior.get(id);
+    if (instante != null) {
+      const atual = getOS(id);
+      if (!atual || !(+new Date(atual.atualizadoEm || 0) > +new Date(instante || 0))) {
+        return 'Envio confirmado. Atualize a lista antes de editar esta ficha.';
       }
-    }, 250);
+      _registrarAviso(id, null);
+    }
+    return '';
+  }
+
+  // Ao fechar a ficha, saveOS já gravou a fila mas os 250 ms da lista podem
+  // não ter passado. A próxima edição não pode partir daquela cópia antiga.
+  // Só a entrada local do mesmo perfil substitui a ficha. A fila, inclusive
+  // a anterior a este controle de autoria, conserva o envio e a recusa.
+  async function _retomarOSPendentes() {
+    const fila = getQueue();
+    if (!Array.isArray(fila) || _baseFechada) return;
+    for (const id of _lerAvisos().keys()) _leituraIsolada.add(id);
+    for (const item of fila) {
+      if (item?.action === 'upsert' && item.os?.id && !item.autorLocal) _leituraIsolada.add(item.os.id);
+    }
+    const edicoes = fila.filter(x => x?.action === 'upsert' && x.os?.id && x.autorLocal);
+    if (!edicoes.length) return;
+    const autor = _autorLocalOS();
+    const excluidas = new Set(fila.filter(x => x?.action === 'delete').map(x => x.id));
+    const indice = new Map(_osMem.map((o, i) => [o.id, i]));
+    const alheias = new Set();
+    let mudou = false;
+    for (const item of edicoes) {
+      const {id} = item.os;
+      if (item.autorLocal !== autor?.chave) { alheias.add(id); continue; }
+      if (excluidas.has(id) || item.os.apagado) continue;
+      const i = indice.get(id), atual = _osMem[i];
+      if (atual && _revMaisNova(atual, item.os)) continue;
+      if (!autor.gestao && typeof PRIVACIDADE_VALORES === 'undefined') continue;
+      if (atual) _camposDoServidor(atual, item.os);
+      const os = autor.gestao ? item.os : PRIVACIDADE_VALORES.podar(item.os);
+      if (atual) {
+        if (JSON.stringify(atual) === JSON.stringify(os)) continue;
+        _osMem[i] = os;
+      } else {
+        indice.set(id, _osMem.length);
+        _osMem.push(os);
+      }
+      mudou = true;
+    }
+    if (mudou || alheias.size) _osVersao++;
+    // A cópia recuperada deve sobreviver mesmo que a fila seja confirmada e
+    // a tela feche de novo. O filtro de outra conta é só da leitura local.
+    const lista = _osMem;
+    if (alheias.size) _osMem = lista.filter(o => !alheias.has(o.id));
+    if (mudou) await _gravarOSAgora(lista);
   }
 
   // Carrega o cache do disco. Roda uma vez, no boot. Se ainda houver lista no
@@ -240,6 +347,7 @@ const STORE = (() => {
         _osMem = Array.isArray(doLS) ? doLS : [];
         console.warn('[store] IndexedDB indisponível; cache das O.S segue no localStorage', e);
       }
+      await _retomarOSPendentes();
       // Elenco (com as fotos do RH) também vem do disco no boot: `elenco()` é
       // síncrono e a mensagem do dia depende dele já preenchido.
       // PODADO PELO PAPEL DE AGORA, não pelo de quem gravou — ver _podarElenco.
@@ -285,7 +393,8 @@ const STORE = (() => {
   // Da lista: a O.S. já podada da versão (M32). Do histórico buscado: podada aqui.
   function getOS(id) {
     const naLista = getAllOS().find(o => o.id === id);
-    return naLista || leituraAutorizada(_osHistorico.get(id) || null);
+    const os = naLista || leituraAutorizada(_osHistorico.get(id) || null);
+    return os && _leituraIsolada.has(id) ? JSON.parse(JSON.stringify(os)) : os;
   }
 
   /* Conta as gravações da lista: quem guarda uma conta feita sobre ela (o
@@ -299,15 +408,22 @@ const STORE = (() => {
   }
 
   // Salva (cria ou atualiza) uma O.S offline-first
-  function saveOS(os) {
+  function saveOS(os) { return _salvarOS(os, false); }
+  function _salvarOS(os, resolvendoConflito) {
+    // `fila` separa uma gravação da outra na fila (ver _removeFromQueue).
+    const fila = Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    const pendentes = _enqueue({ action: 'upsert', os, fila }, resolvendoConflito);
+    if (pendentes === false) return false;
     const all = getAllOS();
     const idx = all.findIndex(o => o.id === os.id);
     if (idx >= 0) all[idx] = os;
     else all.push(os);
     _setAllOS(all);
-    // `fila` separa uma gravação da outra na fila (ver _removeFromQueue).
-    _enqueue({ action: 'upsert', os, fila: Date.now() + '-' + Math.random().toString(36).slice(2, 8) });
-    trySync();
+    // Sem rede, a fila que acabou de ser escrita já tem a contagem. Evite
+    // abrir e decodificar todas as O.S. de novo a cada campo confirmado.
+    if (!navigator.onLine) {
+      if (!_syncing) _notifySync('offline', pendentes);
+    } else trySync();
   }
 
   // ── CFG ───────────────────────────────────────────────────────────────────
@@ -392,13 +508,34 @@ const STORE = (() => {
     if (_gravarFila(doDisco)) _filaNoDisco(null);
   }
 
-  function _enqueue(item) {
+  function _enqueue(item, resolvendoConflito = false) {
     item = {...item, enfileiradoEm: item.enfileiradoEm || new Date().toISOString()};
     let q = getQueue();
+    // A foto pode continuar na fila após a confirmação da ficha. Ela precisa
+    // manter a autoria mesmo quando já não há um upsert com que compará-la.
+    if (['upsert','putPhoto','deletePhoto'].includes(item.action)) {
+      const autor = _autorLocalOS();
+      if (autor) item.autorLocal = autor.chave;
+    }
+    function deOutroPerfil(anterior) {
+      if (!anterior?.autorLocal || anterior.autorLocal === item.autorLocal) return false;
+      _notifyListeners('item-pendente', { item, motivo: 'há uma edição de outro perfil. Sincronize com o perfil original antes de editar' });
+      return true;
+    }
     // Deduplica upserts da mesma O.S
     if (item.action === 'upsert') {
       const i = q.findIndex(x => x.action === 'upsert' && x.os.id === item.os.id);
-      if (i >= 0) { q[i] = {...item, enfileiradoEm:q[i].enfileiradoEm || item.enfileiradoEm}; _gravarFila(q); return; }
+      if (i >= 0 && deOutroPerfil(q[i])) return false;
+      // A edição pode vir de lote ou de ficha já aberta. Revalide com a
+      // mesma leitura da fila, sem sobrescrever um envio da versão anterior.
+      if ((item.autorLocal || _leituraIsolada.has(item.os.id)) && !resolvendoConflito) {
+        const aviso = avisoEdicaoAnterior(item.os.id, q);
+        if (aviso) {
+          _notifyListeners('item-pendente', {item, motivo: aviso});
+          return false;
+        }
+      }
+      if (i >= 0) { q[i] = {...item, enfileiradoEm:q[i].enfileiradoEm || item.enfileiradoEm}; _gravarFila(q); return q.length; }
     }
     // Quando deleta uma O.S, descarta upserts pendentes dela (não faz sentido
     // mandar uma versão "atualizada" de algo que vai ser apagado em seguida).
@@ -423,6 +560,7 @@ const STORE = (() => {
     // Deletar uma foto descarta o upload pendente dela (senão o servidor
     // recebe o put depois do delete e a foto "excluída" ressuscita lá).
     if (item.action === 'deletePhoto') {
+      if (q.some(x => x.fileId === item.fileId && deOutroPerfil(x))) return false;
       q = q.filter(x => !(x.action === 'putPhoto' && x.fileId === item.fileId));
       const i = q.findIndex(x => x.action === 'deletePhoto' && x.fileId === item.fileId);
       if (i >= 0) {
@@ -438,6 +576,7 @@ const STORE = (() => {
     }
     q.push(item);
     _gravarFila(q);
+    return q.length;
   }
 
   // Assinatura estável de um item da fila (independe da referência do objeto).
@@ -799,6 +938,7 @@ const STORE = (() => {
     _notifySync('pending', q.length);
 
     let consecutiveNetFails = 0;
+    let confirmouOS = false;
     /* O LEVE PRIMEIRO. A foto entra na fila antes da O.S que a cita, e o laço
        para no primeiro erro de rede: com sinal fraco a foto estourava o prazo
        e a saída, o carro liberado e a finalização (poucos KB) nem eram
@@ -812,12 +952,17 @@ const STORE = (() => {
       // Envie a versão que ainda está na fila, não o retrato do início do ciclo.
       const item = getQueue().find(x => _sigFila(x) === sig);
       if (!item) continue;
+      if (!_podeTransmitirPendencia(item)) continue;
       // Pula itens em conflito até o usuário resolver.
       if (_flagged.has(sig)) continue;
       try {
         if (item.action === 'putPhoto') {
           let base64 = item.base64;
-          if (!base64) { const f = await getFoto(item.fileId); base64 = f && f.base64; }
+          if (!base64) {
+            const f = await getFoto(item.fileId);
+            if (!_podeTransmitirPendencia(item)) continue;
+            base64 = f && f.base64;
+          }
           if (!base64) {
             // Sem o arquivo não há o que enviar: ficar na fila só prendia o
             // "Sair" e o "autorizar" para sempre. Sai e é dito uma vez.
@@ -840,8 +985,8 @@ const STORE = (() => {
           }
           if (res && res.fileId) { _removeFromQueue(item); _failCount.delete(sig); }
         } else {
-          // O motivo da última recusa é anotação do aparelho, não vai ao servidor.
-          const { recusa: _recusa, fila: _fila, ...envio } = item;
+          // Anotações exclusivas do aparelho não vão ao servidor.
+          const { recusa: _recusa, fila: _fila, autorLocal: _autorLocal, ...envio } = item;
           const res = await api(envio);
           if (res && res.conflitoCfg) {
             _flagged.add(sig);
@@ -874,6 +1019,7 @@ const STORE = (() => {
             }
           }
           if (item.action === 'upsert' && res && res.os) {
+            confirmouOS = true;
             // O timestamp pode empatar entre dois cliques. A fila já removeu
             // apenas o envio aceito; se resta outro, a edição local é mais nova.
             const edicaoPendente = getQueue().some(x => x.action === 'upsert' && x.os?.id === res.os.id);
@@ -883,6 +1029,10 @@ const STORE = (() => {
               /* O CÓDIGO DO ITEM (E1) VAI PARA O OBJETO QUE SAI DA LISTA, como o
                  rev logo abaixo: ele é o próprio rascunho da ficha aberta. */
               let mudou = _adotarUids(all[idx], res.os) > 0;
+              if (!item.autorLocal && !edicaoPendente &&
+                  +new Date(all[idx].atualizadoEm || 0) < +new Date(res.os.atualizadoEm || 0)) {
+                _registrarAviso(res.os.id, all[idx].atualizadoEm || '');
+              }
               /* A MARCA DE ENTREGA RECUSADA (E3) SAI DO OBJETO DA LISTA ANTES
                  DA TROCA: ele pode ser o rascunho do celular (_draft), que a
                  próxima gravação manda de novo mesmo depois de a lista virar
@@ -1055,6 +1205,14 @@ const STORE = (() => {
       }
     }
 
+    // O servidor pode confirmar antes dos 250 ms. Sem pendência a reabrir,
+    // a revisão confirmada precisa estar no disco quando o indicador ficar
+    // verde. Antecipe uma única gravação, no fim do lote.
+    if (confirmouOS && _osTimer && !_baseFechada) {
+      clearTimeout(_osTimer);
+      _osTimer = null;
+      await _gravarOSAgora();
+    }
     _syncing = false;
     const remaining = getQueue();
     _notifySync(remaining.length ? (navigator.onLine ? 'pending' : 'offline') : 'ok', remaining.length);
@@ -2226,9 +2384,9 @@ const STORE = (() => {
      o servidor só a apaga pela gestão do PCP com o motivo, que vai no pedido. */
   function delFotoSync(fileId, motivo) {
     if (!fileId) return;
-    delFoto(fileId);
     const m = String(motivo || '').trim();
-    _enqueue(m ? { action: 'deletePhoto', fileId, motivo: m } : { action: 'deletePhoto', fileId });
+    if (_enqueue(m ? { action: 'deletePhoto', fileId, motivo: m } : { action: 'deletePhoto', fileId }) === false) return false;
+    delFoto(fileId);
     trySync();
   }
 
@@ -2309,6 +2467,9 @@ const STORE = (() => {
     try {
       localStorage.removeItem(K.OS);
       localStorage.removeItem(K.FILA);
+      localStorage.removeItem(K.CONFERIR);
+      _conferirEdicaoAnterior.clear();
+      _leituraIsolada.clear();
       _filaMem = null;
       localStorage.removeItem(K.LASTSYNC);
       localStorage.removeItem(K.VALORES);
@@ -2383,7 +2544,7 @@ const STORE = (() => {
     if (remoto && typeof remoto.rev === 'number') localOS.rev = remoto.rev;
     _conflitoRemoto.delete(localOS.id);
     _flagged.delete('upsert:' + localOS.id);
-    saveOS(localOS);
+    _salvarOS(localOS, !!remoto);
     return localOS;
   }
 
@@ -2513,7 +2674,7 @@ const STORE = (() => {
     // Conflito manual
     aceitarServidor, sobrescreverServidor,
     // Fila
-    getQueue,
+    getQueue, avisoEdicaoAnterior,
     // Backup
     exportarBackup, importarBackup,
     // Utilitários
