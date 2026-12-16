@@ -4740,3 +4740,44 @@ button.retra-contagem[aria-pressed="true"] { border-color:currentColor; box-shad
 button.retra-contagem:focus-visible { outline:3px solid #2563eb; outline-offset:3px; }
 
 .badge.retra-todos { background:#e2e8f0; color:#334155; }
+
+/* Entregas e Performance. A interface mostra a origem e o recorte sem alterar o fluxo. */
+#panel-entregas .ent-controles .ent-intervalo {color:#42576b;font-size:.76rem}
+#panel-entregas .ent-meta-kpi {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;color:#e0f2fe;border-top:1px solid #ffffff35;margin-top:5px;padding-top:6px;font-size:.8rem;line-height:1.45}
+#panel-entregas .ent-meta-kpi span b {display:inline;font-size:.9rem;color:white;white-space:nowrap}
+#panel-entregas .ent-meta-kpi [role="status"] {color:#ffedb3;font-weight:650}
+#panel-entregas .ent-comparacao,.ent-fila-servidor {padding:2px 14px;background:#f2f8fa;border:1px solid #c8dfe5;border-radius:10px;color:#173f55;font-size:.85rem;line-height:1.5;overflow-wrap:anywhere}
+#panel-entregas .ent-comparacao p {margin:0 0 8px}
+#panel-entregas .ent-fila-servidor {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;min-height:44px}
+#panel-entregas .ent-fila-servidor>span {flex:1 1 250px}
+#panel-entregas .ent-fila-servidor summary,#panel-entregas .ent-fila-servidor button,#panel-entregas .ent-comparacao summary,#panel-entregas .ent-serie summary {color:#154e63;font-weight:650;cursor:pointer;line-height:1.4;min-height:40px;padding:10px 0;box-sizing:border-box}
+#panel-entregas .ent-serie {margin-top:4px;font-size:.82rem;color:#284762}
+#panel-entregas .ent-serie ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));padding:0;gap:4px;margin:0}
+#panel-entregas .ent-serie li {display:flex;justify-content:space-between;gap:8px;padding:7px;background:#f2f6fa;border-radius:5px;font-variant-numeric:tabular-nums}
+#panel-entregas .ent-kpis button.inline-link,#panel-entregas .ent-personalizar summary,#panel-entregas .ent-fila-como summary,#panel-entregas .ent-dados>summary,#panel-entregas .ent-controles .casa-vista button {min-height:40px;box-sizing:border-box}
+#panel-entregas .ent-dados>summary,#panel-entregas .ent-fila-como summary {padding-block:10px}
+#app :is(#panel-entregas,#panel-performance) :is(summary,button):focus-visible {outline:3px solid #2272b6;outline-offset:2px}
+#app #panel-entregas .ent-kpi-principal button:focus-visible {outline-color:#fff1ad}
+@media screen and (min-width:1101px) and (max-width:1199px) {
+  #panel-entregas .ent-controles {grid-template-columns:90px 86px auto auto minmax(92px,1fr) minmax(108px,1fr) auto;gap:6px}
+}
+@media screen and (max-width:640px){
+  #app :is(#panel-entregas,#panel-performance) .casa-pagina-head {min-height:0;padding:10px 12px;gap:6px;margin:0;border-radius:14px}
+  #app :is(#panel-entregas,#panel-performance) .casa-pagina-head::before {left:10px;top:10px;width:34px;height:38px}
+  #app :is(#panel-entregas,#panel-performance) .casa-pagina-head>div:first-child {padding-left:42px;min-height:38px;display:flex;align-items:center}
+  #app :is(#panel-entregas,#panel-performance) .casa-pagina-head h2 {font-size:1.22rem}
+  #app #panel-entregas .casa-pagina-head>div:first-child>p,
+  #app #panel-performance:has(.perf-workspace) .casa-pagina-head>div:first-child>p {display:none}
+  #app #panel-performance:not(:has(.perf-workspace)) .casa-pagina-head>div:first-child {display:block}
+  #panel-entregas .rel-ent-abas {gap:4px;margin-bottom:0}
+  #panel-entregas .rel-ent-abas button {font-size:.8rem;padding:6px 9px}
+  #panel-entregas .ent-controles {gap:4px 6px;padding:8px}
+  #panel-entregas .ent-controles :is(select,button,summary),#panel-entregas .ent-controles .casa-vista button {min-height:44px}
+  #panel-entregas .ent-controles .casa-vista {justify-self:stretch;flex-wrap:wrap}
+  #panel-entregas .ent-controles .casa-vista button {flex:1 1 auto}
+  #panel-entregas .ent-chips {margin-block:0 3px}
+  #panel-entregas .ent-controles+.ent-chart-note {margin:0}
+  #panel-entregas .casa-pagina {gap:8px}
+  #app #panel-entregas .ent-kpi-principal b {font-size:1.6rem}
+  #app #panel-entregas .ent-meta-kpi span b {font-size:.9rem}
+}

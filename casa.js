@@ -882,6 +882,8 @@ const temConferenciaCasa = os => !!(os && Array.isArray(os.conferenciasEntrega) 
 function lancarEntregaManual(osId) {
   const os = STORE.getOS(osId);
   if (!os) return;
+  const alertaFila=alertaAntesDeLancar(os);
+  if(alertaFila){toast(alertaFila,'');return;}
   if (temConferenciaCasa(os)) {
     const abre = typeof conferirItensEntrega === 'function' && ['admin', 'pcp'].includes(STATE.user && STATE.user.papel);
     toast(abre ? AVISO_LANCAR_CONFERIDA_ABRIU : AVISO_LANCAR_CONFERIDA, '');
@@ -1103,10 +1105,75 @@ const ERP_EM_VOO = 3;
    repintura repetiria o mesmo pedido enquanto a fila lenta ainda não tivesse
    trazido o que falta. */
 let _loteEntreguesPedido = '';
+// A baixa do ERP é uma O.S. O item e a parcela da Performance têm outras chaves.
+function centavosEntregaERP(valor) {
+  if (typeof valor!=='number' && (typeof valor!=='string' || !valor.trim())) return null;
+  const centavos=Math.round(Number(valor)*100);
+  return Number.isSafeInteger(centavos) ? centavos : null;
+}
+function medidasEntregasERP(os) {
+  let centavos=0, validas=0;
+  for (const x of os) {
+    const c=centavosEntregaERP(x.valor);
+    if (c===null) continue;
+    centavos+=c;
+    validas++;
+  }
+  return {n:os.length,validas,semValor:os.length-validas,centavos,media:validas?Math.round(centavos/validas):null};
+}
+function guardarBaixaERP(os,vistos,o) {
+  const k=String(o.numero??'').trim();
+  if (!k || !vistos.has(k)) {
+    if(k) vistos.set(k,os.length);
+    os.push(o);
+    return;
+  }
+  // Só fundir O.S. com chave. Um preço ambíguo não pode entrar como confirmado.
+  const pos=vistos.get(k),primeira=os[pos];
+  if(primeira.valorDivergente)return;
+  const a=centavosEntregaERP(primeira.valor),b=centavosEntregaERP(o.valor);
+  if(a!==null && b!==null && a!==b)os[pos]={...primeira,valor:null,valorDivergente:true};
+  else if(a===null && b!==null)os[pos]={...primeira,valor:o.valor};
+}
+function compararFilaEntregas(fila,per,filtro,f) {
+  const chave=x=>String(x.numero??'').trim();
+  const recorte=fila.filter(o=>OPERACAO.emIntervalo(OPERACAO.dia(o.finalizadaEm),f.de,f.ate));
+  const numeros=xs=>new Set(xs.map(chave).filter(Boolean));
+  const a=numeros(recorte),todos=numeros(fila);
+  const b=new Set(per.os.map(chave).filter(n=>n&&todos.has(n)));
+  const comuns=[...a].filter(n=>b.has(n)).length;
+  const parcial=!!(per.faltando.length||per.comErro.length||per.truncou||per.desatualizado||todos.size!==fila.length);
+  return {pcp:recorte.length,erp:b.size,filtro,comuns,parcial,
+    soPCP:parcial?[]:[...a].filter(n=>!b.has(n)),soERP:parcial?[]:[...b].filter(n=>!a.has(n))};
+}
+function comparacaoFilaHTML(fila,per,filtro,f,filtrou,historico) {
+  if(!fila.length || !['admin','pcp'].includes(STATE.user?.papel) || !verValorEntregasCasa())return '';
+  const a=compararFilaEntregas(fila,per,filtro,f);
+  if(historico?.lendo||historico?.parcial)a.parcial=true;
+  if(!a.parcial && !a.soPCP.length && !a.soERP.length && a.erp===filtro)return '';
+  const serie=(rotulo,xs)=>xs.length?`<p><strong>${rotulo} (${xs.length})</strong> · ${xs.slice(0,30).map(n=>esc(n)).join(', ')}${xs.length>30?' e mais '+(xs.length-30):''}</p>`:'';
+  return `<details class="ent-comparacao"${STATE._entComparacao?' open':''}>
+    <summary>${a.parcial?'Comparação parcial das datas':'A lançar no período'} · ${a.pcp} pela baixa no PCP · ${a.erp} pela data do ERP${filtrou?' · '+filtro+' com os filtros':''}</summary>
+    <p>Na Performance vale a data de finalização automática no PCP. Em Entregas vale a data informada pelo ERP. A fila geral abrange todos os períodos.</p>
+    ${a.parcial?'<p>Comparação provisória. Confira a atualização do ERP e o histórico da fila antes de comparar as O.S.</p>':
+      `<p>${a.comuns} O.S. em ambas as listas. As contagens se sobrepõem.</p>${serie('Só no período do PCP',a.soPCP)}${serie('Só no período do ERP',a.soERP)}`}
+  </details>`;
+}
+function infoKpiEntregas(k,verValor) {
+  const media=verValor&&k.media!=null?`<span>Média por O.S. <b>${esc(dinheiroCasa(k.media/100))}</b>${k.semValor?' · '+k.validas+' com valor':''}</span>`:'';
+  const erro=k.comErro||k.faltando||k.truncou,antigo=k.desatualizado;
+  const origem=erro?'Leitura parcial':antigo?'Cópia desatualizada':'';
+  const atualizado=k.em&&Number.isFinite(Date.parse(k.em))?new Date(k.em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'America/Sao_Paulo'}):'';
+  const hora=atualizado?(k.meses>1?'Pacote mais antigo ':'ERP ')+atualizado+' BRT':'';
+  const fonte=[origem,hora].filter(Boolean).join(' · ');
+  return media||fonte?`<div class="ent-meta-kpi">${media}<span${origem?' role="status"':''}>${esc(fonte)}</span></div>`:'';
+}
+
 function entreguesERP(de, ate) {
   const meses = mesesEntre(de, ate);
   const os = [], faltando = [], comErro = [];
-  const vistos = new Set();   // o mesmo número nunca soma duas vezes (pacote de borda de mês)
+  const vistos = new Map();
+  let em='', desatualizado=false;
   for (const m of meses) {
     const pac = STORE.entreguesMes(m);
     if (!pac) {
@@ -1117,11 +1184,11 @@ function entreguesERP(de, ate) {
       else faltando.push(m);
       continue;
     }
+    if(pac.em && Number.isFinite(Date.parse(pac.em)) && (!em||Date.parse(pac.em)<Date.parse(em))) em=pac.em;
+    if(pac.erro||pac.velho||(typeof STORE.entreguesFresco==='function'&&!STORE.entreguesFresco(m))) desatualizado=true;
     for (const o of pac.os || []) {
       if (o.data && (o.data < de || o.data > ate)) continue;
-      const k = String(o.numero || '');
-      if (vistos.has(k)) continue;
-      vistos.add(k); os.push(o);
+      guardarBaixaERP(os,vistos,o);
     }
   }
   /* PRIMEIRO O QUE JÁ ESTÁ GUARDADO NO SERVIDOR, num pedido só.
@@ -1151,7 +1218,7 @@ function entreguesERP(de, ate) {
   // Mês corrente: renova em silêncio quando envelhece (o store decide).
   const hojeMes = OPERACAO.dia(new Date()).slice(0, 7);
   if (meses.includes(hojeMes) && STORE.entreguesMes(hojeMes)) STORE.pullEntreguesMes(hojeMes);
-  return { os, faltando, comErro, meses, truncou: !!meses.truncou };
+  return { os, faltando, comErro, meses, truncou: !!meses.truncou, em, desatualizado };
 }
 
 // Ao abrir Entregas, usar o mês vigente, do dia 1 até hoje (19/09/2026).
@@ -1787,6 +1854,7 @@ function relatoriosEntregasHTML(lista, porNumero, estadoPCP) {
    quando alguma coisa de fato veio. Ver [[feedback_zero_nao_e_resultado]]. */
 function valorKpiCasa(k) {
   if ((k.faltando || k.comErro) && !k.n) return '…';
+  if (k.n && k.n===k.semValor) return 'Sem valor informado';
   /* NÚMERO INCOMPLETO TEM DE DIZER QUE É INCOMPLETO. Enquanto falta mês, o
      valor do ano é uma fração dele — e um número grande sem etiqueta é o tipo
      de coisa que alguém repete numa reunião. O total continua aparecendo
@@ -1843,8 +1911,99 @@ const FILA_LANCAR_VELHA = 7;
    de "sem valor", como se o dado faltasse. Sem o papel de gestão, as colunas,
    os totais e o filtro de valor não aparecem. */
 const verValorEntregasCasa = () => typeof podeVerValores !== 'function' || podeVerValores();
-function filaLancarHTML(aLancar, f, hoje) {
+// Comparação em memória com a janela que o aparelho não renova no pull completo.
+// A lista do servidor é somente leitura. Falha, dúvida ou edição local mantêm a linha.
+function podeLerFilaAntiga() {
+  return ['admin','pcp'].includes(STATE.user?.papel) && typeof STORE.api==='function'
+    && typeof STORE.getQueue==='function' && !(typeof crachaEhToque==='function'&&crachaEhToque());
+}
+function edicoesNaFilaEntregas(){
+  return new Set((STORE.getQueue()||[]).flatMap(x=>[x?.id,x?.os?.id,x?.osId]).filter(Boolean));
+}
+async function lerHistoricoFilaEntregas(locais) {
+  const falha={lancadas:[],parcial:true,incertas:locais.length};
+  if(!locais.length||!podeLerFilaAntiga()||(typeof navigator!=='undefined'&&navigator.onLine===false))return falha;
+  const usuario=STATE.user,papel=usuario.papel;
+  const sessao=()=>(typeof navigator==='undefined'||navigator.onLine!==false)&&usuario===STATE.user && papel===STATE.user?.papel && podeLerFilaAntiga();
+  try {
+    const protegidas=edicoesNaFilaEntregas(),alvos=new Map(locais.filter(o=>o.id&&OPERACAO.dia(o.finalizadaEm)&&!protegidas.has(o.id)).map(o=>[o.id,o]));
+    const datas=[...alvos.values()].flatMap(o=>[OPERACAO.dia(o.finalizadaEm),String(o.finalizadaEm||'').slice(0,10)]).filter(d=>OPERACAO.dia(d)).sort();
+    if(!datas.length)return falha;
+    const pedido={action:'list',escopo:'finalizadas',semTotal:true,de:datas[0],ate:datas.at(-1)};
+    const lidos=new Map(),cursores=new Set();
+    for(let i=0;i<5;i++){
+      const res=await STORE.api(pedido);
+      if(!sessao()||!Array.isArray(res?.os)||res.truncou||res.nextOffset!=null)return falha;
+      for(const r of res.os){
+        if(!alvos.has(r?.id))continue;
+        if(lidos.has(r.id))return falha;
+        lidos.set(r.id,r);
+      }
+      if(res.nextAfter==null)break;
+      if(i===4||!res.nextAfter||cursores.has(res.nextAfter))return falha;
+      cursores.add(res.nextAfter);
+      pedido.after=res.nextAfter;
+    }
+    const lancadas=[],filaAtual=edicoesNaFilaEntregas();
+    let incertas=locais.length-alvos.size;
+    for(const [id,o] of alvos){
+      const r=lidos.get(id);
+      if(!r||filaAtual.has(id)||!String(o.numero||'').trim()||String(r.numero||'').trim()!==String(o.numero).trim()
+        ||!Number.isSafeInteger(r.rev)||!Number.isSafeInteger(o.rev)||r.rev<o.rev){incertas++;continue;}
+      const marca=OPERACAO.entregaLancadaValida(r);
+      if(r.rev>o.rev && marca && OPERACAO.dia(marca.data) && OPERACAO.dia(marca.em) &&
+        classificarEntregas([r]).instalacoes.length===1)lancadas.push(id);
+      else if(!classificarEntregas([r]).aLancar.length)incertas++;
+    }
+    return {lancadas,incertas,parcial:incertas>0};
+  }catch{return falha;}
+}
+let leituraFilaAntiga=null;
+function historicoDaFilaEntregas(fila) {
+  if(!podeLerFilaAntiga()){leituraFilaAntiga=null;return null;}
+  const limite=limiteJanelaCasa();
+  const antigas=fila.filter(o=>o.id && OPERACAO.dia(o.finalizadaEm) && OPERACAO.dia(o.finalizadaEm)<=limite);
+  if(!antigas.length){leituraFilaAntiga=null;return null;}
+  const usuario=STATE.user,pend=edicoesNaFilaEntregas();
+  const online=typeof navigator==='undefined'||navigator.onLine!==false;
+  const chave=JSON.stringify([usuario.papel,online,...antigas.map(o=>[o.id,o.rev,o.numero,o.finalizadaEm,pend.has(o.id)])]);
+  const anterior=leituraFilaAntiga;
+  if(anterior?.usuario===usuario&&anterior.chave===chave&&(anterior.lendo||Date.now()-anterior.em<300000))return anterior;
+  const est=leituraFilaAntiga={usuario,chave,lendo:true,lancadas:[],n:antigas.length,revisoes:new Map(antigas.map(o=>[o.id,o.rev]))};
+  void lerHistoricoFilaEntregas(antigas).then(r=>{
+    if(leituraFilaAntiga!==est||usuario!==STATE.user||!podeLerFilaAntiga())return;
+    Object.assign(est,r,{lendo:false,em:Date.now()});
+    if(STATE.activeTab==='entregas'&&(!STATE._entAba||STATE._entAba==='lista')){
+      const alvo=document.activeElement;
+      if(alvo?.matches?.('input,select,textarea')&&alvo.closest('#panel-entregas')) {
+        alvo.addEventListener('blur',()=>{if(STATE.activeTab==='entregas'&&usuario===STATE.user&&est===leituraFilaAntiga)renderEntregas();},{once:true});
+      }else renderEntregas();
+    }
+  });
+  return est;
+}
+// O mesmo lançamento é oferecido na fila geral e no diálogo da fila diária.
+function alertaAntesDeLancar(os) {
+  const h=leituraFilaAntiga;
+  if(!h||h.usuario!==STATE.user||!podeLerFilaAntiga()||!h.revisoes.has(os.id)||h.revisoes.get(os.id)!==os.rev)return '';
+  if(h.lendo)return 'Aguarde a consulta ao histórico desta O.S. antes de lançar.';
+  if(h.lancadas.includes(os.id))return 'Esta entrega já consta no servidor. Atualize o histórico da fila para ver a situação atual.';
+  return '';
+}
+function filaServidorHTML(historico,fila) {
+  if(!historico)return '';
+  const feitas=fila.filter(o=>historico.lancadas.includes(o.id));
+  const texto=historico.lendo?'Consultando '+historico.n+(historico.n===1?' baixa antiga':' baixas antigas')+' no servidor…':
+    (feitas.length?feitas.length+(feitas.length===1?' baixa já lançada':' baixas já lançadas')+' no servidor, fora do subtotal da fila. ':'')+
+    (historico.parcial?historico.incertas+' a verificar. Mantenha as edições locais e confira a situação antes de lançar.':!feitas.length?'Histórico da fila conferido.':'');
+  return `<div class="ent-fila-servidor" role="status"><span>${esc(texto)}</span>
+    ${feitas.length?`<details><summary>Ver O.S. já lançadas</summary><p>${feitas.map(o=>esc(o.numero)).join(', ')}</p></details>`:''}
+    ${!historico.lendo?'<button type="button" class="inline-link" data-ent-reler>Atualizar histórico da fila</button>':''}</div>`;
+}
+
+function filaLancarHTML(aLancar, f, hoje, historico = null) {
   const verValor = verValorEntregasCasa();
+  if (!aLancar.length && historico?.lancadas.length) return '<p class="ent-fila-vazia">Nenhuma baixa restante nesta fila.</p>';
   if (!aLancar.length) return '<p class="ent-fila-vazia"><span aria-hidden="true">✓</span> Nada pendente de lançamento.</p>';
   const dataBR = d => d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4) : '—';
   const baixa = os => OPERACAO.dia(os.finalizadaEm) || '';
@@ -1902,7 +2061,7 @@ function filaLancarHTML(aLancar, f, hoje) {
           ${comEquipe ? `<td class="ent-fila-tec${eq ? '' : ' vazio'}">${eq ? esc(eq) : '<span class="ent-fila-traco" title="Sem equipe na O.S.">—</span>'}</td>` : ''}
           <td class="ent-fila-baixa">${dataBR(d)} <small class="ent-fila-idade${idade !== null && idade >= FILA_LANCAR_VELHA ? ' velha' : ''}">${idadeTxtCasa(idade)}</small>${fora ? ' <small class="text-muted ent-fila-fora">fora do período</small>' : ''}</td>
           ${verValor ? `<td class="num ent-fila-valor">${valorOk(v) ? dinheiroCasa(Number(v)) : '<span class="badge sem-valor">sem valor</span>'}</td>` : ''}
-          <td class="ent-fila-acao"><button type="button" class="btn-ghost btn-sm" data-controle="erp" data-controle-os="${esc(os.id)}">Classificar / revisar</button><small>${esc(os.conferenciaERP ? (CONTROLE_CLASSIFICACOES[os.conferenciaERP.classificacao]+' · '+os.conferenciaERP.responsavelNome+' · prazo '+os.conferenciaERP.prazo) : 'Sem responsável confirmado')}</small><button type="button" class="btn-ghost btn-sm edit-only ent-fila-lancar" data-lancar-os="${esc(os.id)}" aria-label="Lançar a entrega da O.S ${esc(os.numero || '')}">Lançar</button></td>
+          <td class="ent-fila-acao"><button type="button" class="btn-ghost btn-sm" data-controle="erp" data-controle-os="${esc(os.id)}">Classificar / revisar</button><small>${esc(os.conferenciaERP ? (CONTROLE_CLASSIFICACOES[os.conferenciaERP.classificacao]+' · '+os.conferenciaERP.responsavelNome+' · prazo '+os.conferenciaERP.prazo) : 'Sem responsável confirmado')}</small><button type="button" class="btn-ghost btn-sm edit-only ent-fila-lancar" data-lancar-os="${esc(os.id)}"${historico?.lendo&&historico.revisoes.has(os.id)?' disabled aria-busy="true" title="Consultando o histórico desta O.S."':''} aria-label="Lançar a entrega da O.S ${esc(os.numero || '')}">Lançar</button></td>
         </tr>`;
     };
     const botaoOrdem = (v, rot) => `<button type="button" class="btn-ghost btn-sm ${ordem === v ? 'active' : ''}" data-ent-fila-ordem="${v}" aria-pressed="${ordem === v}">${rot}</button>`;
@@ -1926,7 +2085,7 @@ function filaLancarHTML(aLancar, f, hoje) {
         <div class="ent-fila-texto">
           ${resumo}
           <div class="ent-fila-linha2">
-            <p class="ent-fila-frase">O ERP deu baixa, mas ninguém finalizou no PCP. Só conta como entrega depois de lançada.</p>
+            ${historico?'<p class="ent-fila-frase">A fila reúne baixas sem lançamento na cópia do aparelho. A consulta ao histórico separa as já lançadas no servidor.</p>':'<p class="ent-fila-frase">O ERP deu baixa, mas ninguém finalizou no PCP. Só conta como entrega depois de lançada.</p>'}
             ${como}
           </div>
         </div>
@@ -2262,7 +2421,7 @@ function acompanhamentoEntregas(lista) {
     if (x.pendente) grupos.aLancar.push(x);
     grupos[interno ? 'interno' : 'externo'].push(x);
     if (!interno && x.card && !OPERACAO.equipe(x.card).length) grupos.semEquipe.push(x);
-    if (x.erp.valor == null || x.erp.valor === '' || !Number.isFinite(Number(x.erp.valor))) grupos.semValor.push(x);
+    if (centavosEntregaERP(x.erp.valor)===null) grupos.semValor.push(x);
     const dia = OPERACAO.dia(x.erp.data);
     if (dia) dias.set(dia, (dias.get(dia) || 0) + 1);
   }
@@ -2284,9 +2443,10 @@ function acompanhamentoGraficosHTML(lista, per, f) {
   const amplitude = pontos.length > 1 ? tempo(pontos.at(-1)[0])-tempo(pontos[0][0]) : 0;
   const xy = pontos.map(([d,n])=>({d,n,x:amplitude?18+(tempo(d)-tempo(pontos[0][0]))*(largura-36)/amplitude:largura/2,y:altura-12-n*(altura-30)/max}));
   const fmt = d => mensal ? `${MES_CURTO[Number(d.slice(5,7))-1]}/${d.slice(2,4)}` : d.slice(8,10)+'/'+d.slice(5,7);
+  const serie=pontos.length?`<details class="ent-serie"><summary>Ver quantidades por ${mensal?'mês':'dia'}</summary><ul>${pontos.map(([d,n])=>`<li><time datetime="${esc(d)}">${fmt(d)}</time> <b>${n} O.S.</b></li>`).join('')}</ul></details>`:'';
   const grafico = pontos.length ? `<svg viewBox="0 0 ${largura} ${altura}" role="img" aria-label="Quantidade de O.S. por ${mensal?'mês':'data'} de baixa no ERP"><title>${esc(pontos.map(([d,n])=>fmt(d)+': '+n+' O.S.').join('; '))}</title>${[0,1,2].map(i=>`<line x1="18" x2="622" y1="${25+i*38}" y2="${25+i*38}" stroke="currentColor" opacity=".12"/>`).join('')}<polyline points="${xy.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round"/>${xy.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="4" fill="white" stroke="#2563eb" stroke-width="2"><title>${esc(fmt(p.d))}: ${p.n} O.S.</title></circle>`).join('')}</svg><div class="ent-chart-axis"><span>${fmt(pontos[0][0])}</span><span>Pico: ${max} O.S. / ${mensal?'mês':'dia'}</span><span>${fmt(pontos.at(-1)[0])}</span></div>` : '<p class="ent-chart-empty">Nenhum registro disponível neste recorte.</p>';
   return `<section class="ent-insights" aria-label="Análise das entregas">
-    <article class="ent-insight"><header><div><span class="ent-eyebrow">RITMO DO PERÍODO</span><h3>📈 Baixas no ERP</h3></div><strong>${n}<small> O.S.</small></strong></header>${grafico}<p class="ent-chart-note">${incompleto?'⚠️ Leitura parcial: há meses sem resposta, em carga ou fora do limite.':'Somente datas com registros; intervalos sem registros não são desenhados.'} Não comprova entrega física.</p></article>
+    <article class="ent-insight"><header><div><span class="ent-eyebrow">RITMO DO PERÍODO</span><h3>📈 Baixas no ERP</h3></div><strong>${n}<small> O.S.</small></strong></header>${grafico}<p class="ent-chart-note">${incompleto?'⚠️ Leitura parcial: há meses sem resposta, em carga ou fora do limite.':'Somente datas com registros; intervalos sem registros não são desenhados.'} Não comprova entrega física.</p>${serie}</article>
     <article class="ent-insight"><header><div><span class="ent-eyebrow">PERFIL E CADASTRO</span><h3>🎯 Composição das entregas</h3></div></header><div class="ent-composicao">${[['externo','🚚 Instalações'],['interno','🛍️ Retiradas']].map(([k,t])=>`<div><span>${t}</span><b>${a.grupos[k].length} <small>· ${n?Math.round(a.grupos[k].length/n*100):0}%</small></b><meter min="0" max="${Math.max(n,1)}" value="${a.grupos[k].length}" aria-label="${t}"></meter></div>`).join('')}</div><p class="ent-chart-note">${a.grupos.semEquipe.length} instalações com ficha sem equipe · ${a.semFicha} O.S. sem ficha neste aparelho${verValorEntregasCasa() ? ` · ${a.grupos.semValor.length} sem valor informado` : ''}.</p></article>
   </section>`;
 }
@@ -2304,10 +2464,13 @@ function renderEntregas() {
      o foco sair (entregas-os.js, porOSAdiarRepintura). */
   if (STATE._entVista === 'poros' && typeof porOSAdiarRepintura === 'function' && porOSAdiarRepintura()) return;
   const todas = STORE.getAllOS();
-  const porNumero = new Map(todas.map(o => [String(o.numero || '').trim(), o]));
+  const porNumero = new Map(todas.map(o => [String(o.numero || '').trim(), o]).filter(([numero])=>numero));
   const cls = classificarEntregas(todas);
+  const filaLocal=cls.aLancar, historico=historicoDaFilaEntregas(filaLocal);
+  const foraDaFila=new Set(historico?.lancadas||[]);
+  const aLancar=filaLocal.filter(o=>!foraDaFila.has(o.id));
   const registradas = new Set(cls.instalacoes.map(o => String(o.numero || '').trim()));
-  const aLancarSet = new Set(cls.aLancar.map(o => String(o.numero || '').trim()));
+  const aLancarSet = new Set(aLancar.map(o => String(o.numero || '').trim()).filter(Boolean));
   const hoje = OPERACAO.dia(new Date());
   const f = periodoEntregas();
   if (!STATE._entVista) STATE._entVista = 'tabela';
@@ -2326,9 +2489,9 @@ function renderEntregas() {
      acha o número que acabou de pedir. */
   const kpiDe = r => {
     const inst = r.os.filter(o => o.tipo !== 'interno');
-    let total = 0, semValor = 0;
-    for (const o of r.os) { if (Number.isFinite(Number(o.valor)) && o.valor !== null) total += Number(o.valor); else semValor++; }
-    return { registros:r.os, total, n: r.os.length, inst: inst.length, retiradas: r.os.length - inst.length, semValor, faltando: r.faltando.length, comErro: r.comErro.length, meses: r.meses.length };
+    const resumo=medidasEntregasERP(r.os);
+    return { registros:r.os, ...resumo, total:resumo.centavos/100, inst:inst.length, retiradas:r.os.length-inst.length,
+      faltando:r.faltando.length, comErro:r.comErro.length, meses:r.meses.length, truncou:r.truncou, em:r.em, desatualizado:r.desatualizado };
   };
   const kpi = (de, ate) => kpiDe(entreguesERP(de, ate));
   const kHoje = kpi(hoje, hoje), kMes = kpi(hoje.slice(0, 7) + '-01', hoje), kAno = kpi(hoje.slice(0, 4) + '-01-01', hoje);
@@ -2351,6 +2514,7 @@ function renderEntregas() {
     if (card.conferenciaERP?.classificacao==='baixa_administrativa') return {rotulo:'Baixa administrativa',classe:'st-aguardando_producao',dica:'Sem entrega física ou comissão atribuída pela classificação'};
     if (OPERACAO.entregaLancadaValida(card)) return { rotulo: 'lançada', classe: 'st-confirmada', dica: 'Baixa do ERP lançada à mão por ' + (card.entregaLancada.por || '') };
     if (registradas.has(n)) return { rotulo: 'registrada', classe: 'st-confirmada', dica: 'Entrega registrada no PCP' };
+    if (foraDaFila.has(card.id)) return {rotulo:'lançada no servidor',classe:'st-confirmada',dica:'Já consta no histórico. A ficha local é anterior ao lançamento.'};
     if (aLancarSet.has(n)) return { rotulo: 'a lançar', classe: 'st-retrabalho', dica: 'Baixada pelo ERP; falta lançar no PCP' };
     if (card.finalizadaEm) return { rotulo: 'baixada', classe: 'st-aguardando_producao', dica: 'Finalizada no PCP' };
     return { rotulo: 'aberta no PCP', classe: 'st-agendada', dica: 'O ERP marcou entregue, mas o card segue aberto' };
@@ -2364,8 +2528,9 @@ function renderEntregas() {
   const acompanhamento = acompanhamentoEntregas(baseAcompanhamento);
   const focoEntregas = Object.hasOwn(acompanhamento.grupos, STATE._entFocoChip || '') ? STATE._entFocoChip : 'todas';
   const lista = acompanhamento.grupos[focoEntregas];
-  let totLista = 0, semValorLista = 0;
-  for (const x of lista) { if (x.erp.valor !== null && Number.isFinite(Number(x.erp.valor))) totLista += Number(x.erp.valor); else semValorLista++; }
+  const resumoLista=medidasEntregasERP(lista.map(x=>x.erp));
+  const semValorLista=resumoLista.semValor;
+  const valorLista=lista.length&&!resumoLista.validas?'Sem valor informado':dinheiroCasa(resumoLista.centavos/100);
   // A tabela mostra no máximo 300 linhas; o resto está nos relatórios.
   const TETO_LINHAS = 300;
   const visiveis = lista.slice(0, TETO_LINHAS);
@@ -2373,7 +2538,6 @@ function renderEntregas() {
      mês anterior ainda não lançada sumia ("Nada pendente") e a instalação ficava
      fora da contagem sem ninguém perceber. Pendência é pendência em qualquer mês.
      A ordem (mais antigas ou maior valor) é escolha da tela: filaLancarHTML. */
-  const aLancar = cls.aLancar.slice();
 
   const tecMapa = new Map();
   for (const ap of new Set(todas.filter(o => o.finalizadaEm).flatMap(o => OPERACAO.equipe(o)))) {
@@ -2387,13 +2551,14 @@ function renderEntregas() {
   const tipos = typeof OPREV!=='undefined'?OPREV.tiposDoFiltro(per.os.map(o => porNumero.get(String(o.numero || '').trim()) || o), STORE.getCFG()).concat(tipo && !OPREV.CATEGORIAS.includes(tipo) && !per.os.some(o => OPREV.tipo(porNumero.get(String(o.numero || '').trim()) || o, STORE.getCFG()) === tipo) ? [tipo] : []):typeof tiposServicoHist === 'function' ? tiposServicoHist() : [];
   const opt = (v, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(v)}</option>`;
   const dataBR = iso => { const d = OPERACAO.dia(iso); return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(2, 4) : '—'; };
-  const valorTxt = v => (v !== null && Number.isFinite(Number(v))) ? dinheiroCasa(Number(v)) : '<span class="badge sem-valor">sem valor</span>';
+  const valorTxt = v => centavosEntregaERP(v)!==null ? dinheiroCasa(centavosEntregaERP(v)/100) : '<span class="badge sem-valor">sem valor</span>';
   const totaisFonte=[];
   // Sem R$ (U2): o número grande do cartão é a quantidade de O.S., sem o selo "sem valor".
   const verValor = verValorEntregasCasa();
   const kpiHTML = (k, rotulo, extra) => `<div class="casa-kpi ${extra || ''} ${(verValor && k.semValor) || k.faltando || k.comErro ? 'alerta' : ''}">
       ${verValor ? `<button type="button" class="inline-link" data-total-fonte="${totaisFonte.push({k,rotulo})-1}"><b>${valorKpiCasa(k)}</b></button>` : `<b>${k.n} O.S</b>`}
       <small>ERP · ${esc(rotulo)}${verValor ? ` · ${k.n} O.S` : ''}${k.inst ? ` · ${k.inst} instalaç${k.inst === 1 ? 'ão' : 'ões'}` : ''}${k.retiradas ? ` · ${k.retiradas} retirada${k.retiradas === 1 ? '' : 's'}` : ''}${verValor && k.semValor ? ` · <span class="badge sem-valor">${k.semValor} sem valor</span>` : ''}${k.faltando ? ` · <span class="badge st-agendada">carregando ${k.faltando} de ${k.meses} mês${k.meses === 1 ? '' : 'es'}…</span>` : ''}${k.comErro ? ` · <span class="badge sem-valor">${k.comErro} mês${k.comErro === 1 ? '' : 'es'} sem resposta do ERP</span>` : ''}</small>
+      ${extra.includes('ent-kpi-principal')?infoKpiEntregas(k,verValor):''}
     </div>`;
   /* O nome do período no cartão: "em mai/2026" quando é um mês inteiro, "em
      2026" quando é o ano, e as duas datas quando é qualquer outro recorte. */
@@ -2418,7 +2583,7 @@ function renderEntregas() {
      Antes mostrava a empresa inteira ao lado da lista de uma pessoa. */
   const filtrado = !!(tecnico || tipo || focoEntregas !== 'todas');
   const kpiPeriodo = filtrado
-    ? kpiHTML(kpiDe({ os: lista.map(x => x.erp), faltando: per.faltando, comErro: per.comErro, meses: per.meses }), rotuloPeriodo(f.de, f.ate) + ' · com o filtro', 'escolhido ent-kpi-principal')
+    ? kpiHTML(kpiDe({ ...per, os: lista.map(x => x.erp) }), rotuloPeriodo(f.de, f.ate) + ' · com o filtro', 'escolhido ent-kpi-principal')
     : (periodoRepetido ? '' : kpiHTML(kPer, rotuloPeriodo(f.de, f.ate), 'escolhido ent-kpi-principal'));
   /* A HIERARQUIA DOS CARTÕES (revisão de experiência, 29/09/2026). Eram
      quatro números do mesmo tamanho, e "R$ 0,00 entregue hoje" pesava o mesmo
@@ -2451,9 +2616,9 @@ function renderEntregas() {
         <td class="ent-l-serv">${esc((card && card.servico) || erp.servico || '—')}</td>
         <td class="ent-l-tec">${card ? (eqTxt ? esc(eqTxt) : `<span class="ent-sem-equipe">${erp.tipo === 'interno' ? 'balcão' : 'sem equipe'}</span>`) : '—'}</td>
         <td class="ent-l-data">${dataBR(erp.data)}</td>
-        ${verValor ? `<td class="num">${valorTxt(erp.valor)}${card && card.tipo!=='interno' && ['admin','pcp'].includes(STATE.user?.papel)?`<br><button type="button" class="btn-ghost btn-sm" data-ent-itens="${esc(card.id)}">Conferir itens e equipe</button>`:""}</td>` : ''}
+        ${verValor ? `<td class="num">${erp.valorDivergente?'<span class="badge sem-valor">valores divergentes</span>':valorTxt(erp.valor)}${card && card.tipo!=='interno' && ['admin','pcp'].includes(STATE.user?.papel)?`<br><button type="button" class="btn-ghost btn-sm" data-ent-itens="${esc(card.id)}">Conferir itens e equipe</button>`:""}</td>` : ''}
       </tr>`; }).join('')}</tbody>
-    <tfoot><tr><td colspan="5">${lista.length} O.S entregues no período${lista.length > TETO_LINHAS ? ` · mostrando as ${TETO_LINHAS} mais recentes` : ''}${verValor && semValorLista ? ` · ${semValorLista} sem valor` : ''}${per.faltando.length ? ` · carregando ${per.faltando.length} mês${per.faltando.length === 1 ? '' : 'es'}…` : ''}${per.comErro.length ? ` · <span class="badge sem-valor">${per.comErro.length} mês${per.comErro.length === 1 ? '' : 'es'} sem resposta do ERP</span>` : ''}${per.truncou ? ` · <span class="badge sem-valor">intervalo longo demais: entraram só os primeiros ${TETO_MESES} meses</span>` : ''}</td>${verValor ? `<td class="num">${dinheiroCasa(totLista)}</td>` : ''}</tr></tfoot>
+    <tfoot><tr><td colspan="5">${lista.length} O.S entregues no período${lista.length > TETO_LINHAS ? ` · mostrando as ${TETO_LINHAS} mais recentes` : ''}${verValor && semValorLista ? ` · ${semValorLista} sem valor` : ''}${per.faltando.length ? ` · carregando ${per.faltando.length} mês${per.faltando.length === 1 ? '' : 'es'}…` : ''}${per.comErro.length ? ` · <span class="badge sem-valor">${per.comErro.length} mês${per.comErro.length === 1 ? '' : 'es'} sem resposta do ERP</span>` : ''}${per.truncou ? ` · <span class="badge sem-valor">intervalo longo demais: entraram só os primeiros ${TETO_MESES} meses</span>` : ''}</td>${verValor ? `<td class="num">${valorLista}</td>` : ''}</tr></tfoot>
   </table></div>`;
   const cardFn = typeof osCardHTML === 'function' ? osCardHTML : null;
   /* Cards só existem para O.S com card no aparelho. As só do ERP, ou que já
@@ -2461,7 +2626,7 @@ function renderEntregas() {
      ficava em branco. O rodapé diz quantas ficaram só na Tabela. */
   const semCard = visiveis.filter(x => !x.card).length;
   const cards = () => cardFn ? `<div class="cards-grid">${visiveis.filter(x => x.card).map(x => cardFn(x.card)).join('')}</div>
-    <p class="metricas-nota">${lista.length} O.S entregues no período${verValor ? ' · ' + dinheiroCasa(totLista) : ''}${semCard ? ` · ${semCard} sem card neste aparelho aparece${semCard === 1 ? '' : 'm'} só na Tabela` : ''}.</p>` : tabela();
+    <p class="metricas-nota">${lista.length} O.S entregues no período${verValor ? ' · ' + valorLista : ''}${semCard ? ` · ${semCard} sem card neste aparelho aparece${semCard === 1 ? '' : 'm'} só na Tabela` : ''}.</p>` : tabela();
   /* A fila de lançamento é a única lista de tarefas desta tela. Ficava no
      fim da rolagem e ninguém a via; depois subiu inteira para cima da lista e
      passou a esconder a lista. Agora é uma faixa compacta logo abaixo dos
@@ -2492,11 +2657,13 @@ function renderEntregas() {
       ${acompanhamentoChipsHTML(acompanhamento, focoEntregas)}
       <div class="ent-kpis">${kpiPrincipal}<div class="ent-kpi-secs">${kpiSecundarios}</div></div>${porOS && lista.length ? porOSAvisoKpiHTML() : ''}
       ${aLancar.length ? '<p class="ent-chart-note">📌 Pendências gerais · todos os períodos, técnicos e tipos</p>' : ''}
-      ${filaLancarHTML(aLancar, f, hoje)}
+      ${filaServidorHTML(historico,filaLocal)}
+      ${filaLancarHTML(aLancar, f, hoje,historico)}
+      ${comparacaoFilaHTML(aLancar,per,acompanhamento.grupos.aLancar.length,f,!!(tecnico||tipo),historico)}
       ${acompanhamentoGraficosHTML(lista, per, f)}
       <details class="ent-dados" ${STATE._entDadosAberto ? 'open' : ''}><summary>Origem dos valores e sincronização</summary>
       <p>Valores líquidos de desconto das O.S. marcadas como entregues no ERP, pela data de entrega. Não representam recebimentos ou lucro. Instalações realizadas dependem do registro no PCP; retiradas pelo cliente entram apenas nos valores.</p>
-      <p class="metricas-nota">Registradas no PCP neste mês: <button class="inline-link" id="ent-total-pcp"><strong>${registradasMes}</strong></button> instalaç${registradasMes === 1 ? 'ão' : 'ões'}${cls.aLancar.length ? ` · a lançar: <strong>${cls.aLancar.length}</strong>` : ''}. Fonte do valor: ERP${STORE.entreguesMes(hoje.slice(0, 7)) ? `, atualizado ${new Date(STORE.entreguesMes(hoje.slice(0, 7)).em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ' (carregando…)'}.</p>
+      <p class="metricas-nota">Registradas no PCP neste mês: <button class="inline-link" id="ent-total-pcp"><strong>${registradasMes}</strong></button> instalaç${registradasMes === 1 ? 'ão' : 'ões'}${aLancar.length ? ` · a lançar na fila geral: <strong>${aLancar.length}</strong>` : ''}. Fonte do valor: ERP${STORE.entreguesMes(hoje.slice(0, 7)) ? `, atualizado ${new Date(STORE.entreguesMes(hoje.slice(0, 7)).em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ' (carregando…)'}.</p>
       ${barraCargaEntregas()}
       </details>
       ${typeof controleConferidasHTML==='function'?controleConferidasHTML(todas,f):''}
@@ -2511,7 +2678,7 @@ function renderEntregas() {
   wireAbasEntregas(el);
   el.querySelectorAll('[data-ent-conferencia]').forEach(b=>b.onclick=()=>{STATE._entConferencia=b.dataset.entConferencia;STATE._entFoco=`[data-ent-conferencia="${b.dataset.entConferencia}"]`;renderEntregas();});
   el.querySelectorAll('[data-ent-foco]').forEach(b => b.onclick = () => { STATE._entFocoChip = b.dataset.entFoco; STATE._entFoco = `[data-ent-foco="${b.dataset.entFoco}"]`; renderEntregas(); });
-  el.querySelectorAll('[data-total-fonte]').forEach(b=>b.onclick=()=>{const {k,rotulo}=totaisFonte[Number(b.dataset.totalFonte)];perfDialog('Origem do total · '+rotulo,`<p>Fonte ERP · status entregue. ${k.n} registros; ${k.semValor} sem valor; ${k.faltando} meses pendentes. Baixa ERP não comprova entrega física. Os valores PCP não são somados aqui.</p><ul>${k.registros.map(o=>`<li>O.S. ${esc(o.numero)} · ${esc(o.data)} · ${esc(o.cliente)} · ${o.valor==null?'valor desconhecido':dinheiroCasa(o.valor)}</li>`).join('')||'<li>Nenhum registro recebido neste recorte.</li>'}</ul>`);});
+  el.querySelectorAll('[data-total-fonte]').forEach(b=>b.onclick=()=>{const {k,rotulo}=totaisFonte[Number(b.dataset.totalFonte)];perfDialog('Origem do total · '+rotulo,`<p>Fonte ERP · status entregue. ${k.n} registros; ${k.semValor} sem valor; ${k.faltando} meses pendentes. Baixa ERP não comprova entrega física. Os valores PCP não são somados aqui.</p><ul>${k.registros.map(o=>`<li>O.S. ${esc(o.numero)} · ${esc(o.data)} · ${esc(o.cliente)} · ${o.valorDivergente?'valores divergentes':centavosEntregaERP(o.valor)==null?'valor desconhecido':dinheiroCasa(centavosEntregaERP(o.valor)/100)}</li>`).join('')||'<li>Nenhum registro recebido neste recorte.</li>'}</ul>`);});
   if(typeof wirePDFsEntregaPerformance==='function')wirePDFsEntregaPerformance(el);
   el.querySelectorAll('[data-ent-itens]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();void conferirItensEntrega(b.dataset.entItens).catch(e=>toast(perfErroTxt(e),'error'));});
   const totalPCP=el.querySelector('#ent-total-pcp');if(totalPCP)totalPCP.onclick=()=>{const regs=cls.instalacoes.filter(o=>OPERACAO.emIntervalo(diaEntrega(o),hoje.slice(0,7)+'-01',hoje));perfDialog('Registros PCP · mês corrente',`<p>Fonte PCP · instalações registradas de ${esc(hoje.slice(0,7)+'-01')} a ${esc(hoje)}. Cobertura do aparelho; não somar aos valores ERP. Participação e saldo físico exigem suas próprias conferências.</p><ul>${regs.map(o=>`<li>O.S. ${esc(o.numero)} · ${esc(diaEntrega(o))} · ${esc(o.cliente)}</li>`).join('')}</ul>`);};
@@ -2526,6 +2693,9 @@ function renderEntregas() {
   el.querySelectorAll('[data-ent-fila]').forEach(b => b.onclick = () => { STATE._entFilaAberta = !STATE._entFilaAberta; repintarFila('[data-ent-fila]'); });
   el.querySelectorAll('[data-ent-fila-ordem]').forEach(b => b.onclick = () => { STATE._entFilaOrdem = b.dataset.entFilaOrdem; repintarFila(`[data-ent-fila-ordem="${b.dataset.entFilaOrdem}"]`); });
   el.querySelectorAll('[data-ent-fila-todas]').forEach(b => b.onclick = () => { STATE._entFilaTodas = !STATE._entFilaTodas; repintarFila('[data-ent-fila-todas]'); });
+  const dComparacao=el.querySelector('details.ent-comparacao');
+  if(dComparacao)dComparacao.ontoggle=()=>{STATE._entComparacao=dComparacao.open;};
+  el.querySelectorAll('[data-ent-reler]').forEach(b=>b.onclick=()=>{leituraFilaAntiga=null;renderEntregas();});
   const dComo = el.querySelector('details.ent-fila-como');
   if (dComo) dComo.ontoggle = () => { STATE._entFilaComoAberto = dComo.open; };
   if (STATE._entFoco) {

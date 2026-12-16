@@ -102,7 +102,7 @@
       if (id) ids.add(id);
       const membros = Array.isArray(original.membros) ? original.membros : [];
       const erro = perf.validar(membros);
-      rs.push({...original,id,dia,membros,valor:centavos(original.valor)===null?null:Math.round(original.valor*100)/100,confirmado:original.confirmado===true&&!erro,_erro:erro});
+      rs.push({...original,id,dia,membros,valor:original.avisoValor||centavos(original.valor)===null?null:Math.round(original.valor*100)/100,confirmado:original.confirmado===true&&!erro,_erro:erro});
     }
     const validos = rs.filter(r=>!r._erro), confirmados = validos.filter(r=>r.confirmado);
     const k = contaDe(perf);
@@ -207,7 +207,7 @@
   }
   function geralHTML(m) {
     const t=m.total;
-    return `<div class="pd-kpis">${card('Produção confirmada',numero(t.equivalentes)+' O.S. eq.',t.semBase?t.semBase+' parcial(is) ainda sem base':'Proporcional às partes entregues')}${card('Participações conferidas',t.cobertura===null?'Sem registros':t.cobertura+'%',`${t.confirmadas} de ${t.entregas} entregas`)}${card('A conferir',numero(t.aConferir),`${t.semEquipe} sem equipe · ${t.inconsistentes} inconsistentes`,t.aConferir?'pd-attention':'')}${m.verValores?card('Valor confirmado',t.valor===null?'Não disponível':moeda(t.valor),`${t.comValor} entrega(s) com valor · ${t.semValor} sem valor`):card('O.S. no período',numero(t.os),`${t.parciais} registro(s) por seleção de itens`)}</div><div class="pd-two"><section class="pd-panel"><header><h4>Produção por equipe</h4><span>Confirmada e proporcional</span></header>${equipesHTML(m,5)}<p class="pd-note">O tamanho da barra compara somente este período. Quantidade não mede sozinha qualidade ou complexidade.</p></section>${acoesHTML(m)}</div>`;
+    return `<div class="pd-kpis">${card('Produção confirmada',numero(t.equivalentes)+' O.S. eq.',t.semBase?t.semBase+' parcial(is) ainda sem base':'Proporcional às partes entregues')}${card('Participações conferidas',t.cobertura===null?'Sem registros':t.cobertura+'%',`${t.confirmadas} de ${t.entregas} entregas`)}${card('A conferir',numero(t.aConferir),`${t.semEquipe} sem equipe · ${t.inconsistentes} inconsistentes`,t.aConferir?'pd-attention':'')}${m.verValores?card('Valor confirmado',t.valor===null?'Não disponível':moeda(t.valor),`${t.comValor} com valor · ${t.semValor} sem valor válido · após as perdas`):card('O.S. no período',numero(t.os),`${t.parciais} registro(s) por seleção de itens`)}</div><div class="pd-two"><section class="pd-panel"><header><h4>Produção por equipe</h4><span>Confirmada e proporcional</span></header>${equipesHTML(m,5)}<p class="pd-note">O tamanho da barra compara somente este período. Quantidade não mede sozinha qualidade ou complexidade.</p></section>${acoesHTML(m)}</div>`;
   }
   function evolucaoHTML(m,granularidade) {
     const semana=granularidade==='semana',linhas=semana?m.semanas:m.dias;

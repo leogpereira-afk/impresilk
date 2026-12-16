@@ -1989,6 +1989,7 @@ function perfCoberturaMesHTML(regs) {
 function perfAvisoPodioHTML(regs, podio) {
   const m = perfCoberturaMes(regs);
   if (!m || !m.baixa || !podio) return '';
+  if(!m.total || regs.some(r=>r.confirmado&&PERF.semPontos(r))) return '<p class="perf-aviso perf-aviso-forte" role="note"><strong>Este pódio não representa o mês.</strong> '+(m.total?'Menos da metade do valor foi conferida antes das perdas.':'Sem base para medir a cobertura financeira.')+'</p>';
   return `<p class="perf-aviso perf-aviso-forte" role="note"><strong>Este pódio não representa o mês:</strong> só ${m.pct}% do valor do mês está no ranking. Confira e lance as entregas antes de divulgar.</p>`;
 }
 /* O TOPO DOS RANKINGS (U3 da revisão da onda fechamento): só a linha da
@@ -2008,6 +2009,64 @@ function perfTopoMesHTML(regs) {
    botões das outras abas), a cobertura em UMA linha ("X de Y entregas conferidas, Z% do
    valor"), com o mesmo "a conferir" do selo da aba e da Base, as baixas do
    ERP a lançar, o mês sem fechamento e o mês fechado. */
+// Leitura do mesmo recorte do pódio. A cobertura antecede as perdas.
+// Os dois totais em centavos vêm da conta existente, inclusive nos fechamentos.
+function perfPodeVerConta() {
+  return perfPodeEditar() && (typeof podeVerValores !== 'function' || podeVerValores())
+    && !(typeof crachaEhToque === 'function' && crachaEhToque());
+}
+function perfResumoValor(regs,m) {
+  const conhecida = r => r.valor != null && Number.isFinite(Number(r.valor)) && Number(r.valor) >= 0;
+  const valida = r => conhecida(r) && !r.avisoValor;
+  const perdas = regs.filter(r=>r.confirmado && valida(r) && PERF.semPontos(r));
+  const semPontos = perdas.reduce((s,r)=>s+Math.round(Number(r.valor)*100),0);
+  const fila = perfFonteAtual()?.cobertura;
+  const semValor = regs.filter(r=>!valida(r)).length + (Number(fila?.aLancarSemValor)||0);
+  const conflito = regs.filter(r=>r.avisoValor).length;
+  const aConferir = m.total - m.valorRanking - m.aLancarCentavos;
+  return {semPontos, pontua:m.valorRanking-semPontos, aConferir, semValor, conflito};
+}
+function perfContaHTML(regs){
+  if (!perfPodeVerConta()) return '';
+  const m=perfCoberturaMes(regs);
+  if (!m || !m.entregas) return '';
+  const r=perfResumoValor(regs,m);
+  const linha=(titulo,cent,classe='')=>`<div class="${classe}"><dt>${titulo}</dt><dd>${cent==null?'A apurar':esc(dinheiroCasa(cent/100))}</dd></div>`;
+  const cobertura=m.total>0 ? `${m.pct}% do valor conhecido` : 'Sem base para calcular o percentual';
+  const pendencia=r.semValor ? `<p>${r.semValor} ${r.semValor===1?'registro':'registros'} sem valor disponível ou com origem a confirmar. ${r.conflito?'Valores em conflito ficam fora da pontuação. Quando há líquido registrado, ele continua na base do período.':''}</p>`:'';
+  const valores=m.noRanking>0;
+  return `<details class="perf-conta"><summary>Como o valor foi calculado</summary>
+    <div class="perf-conta-corpo">
+      <div><h4>Cobertura financeira</h4><dl>
+        ${linha('Conferido antes das perdas',valores?m.valorRanking:null)}
+        ${linha('Valor a conferir',r.aConferir)}
+        ${linha('Valor a lançar',m.aLancarCentavos)}
+        ${linha('Base do período',m.total||r.semValor===0?m.total:null,'perf-soma')}
+      </dl><p>${cobertura}. A quantidade de entregas conferidas considera apenas as lançadas no PCP.</p></div>
+      <div><h4>Valor que pontua</h4><dl>
+        ${linha('Conferido com valor válido',valores?m.valorRanking:null)}
+        ${linha('Sem pontos por perda',r.semPontos)}
+        ${linha('Após as perdas',valores?r.pontua:null,'perf-soma')}
+      </dl><p>O valor sem pontos sai uma vez. A comissão é calculada à parte.</p></div>
+    </div>${pendencia}</details>`;
+}
+function perfRateioConferido(regs){
+  const a=PERF.coberturaEquipes(regs);
+  const pessoas=PERF.valoresConfirmados(regs).reduce((s,p)=>s+Math.round(p.valor*100),0);
+  const grupos=regs.filter(r=>r.confirmado===true&&!PERF.validar(r.membros)).map(r=>PERF.gruposDoRegistro(r).length);
+  return {...a,equipes:Math.round(a.valorVinculado*100),avulsos:Math.round(a.valorAvulso*100),pessoas,
+    compartilhadas:grupos.filter(n=>n>1).length,participacoes:grupos.reduce((s,n)=>s+n,0)};
+}
+function perfRateioHTML(a){
+  if(!a.total||!perfPodeVerConta())return '';
+  const parte=(titulo,c)=>`<div><dt>${titulo}</dt><dd>${a.semValor===a.total?'A apurar':esc(dinheiroCasa(c/100))}</dd></div>`;
+  const diverge=a.pessoas!==a.equipes+a.avulsos;
+  const aviso=diverge?'Conferir a diferença de '+esc(dinheiroCasa(Math.abs(a.pessoas-a.equipes-a.avulsos)/100))+' no rateio.':'O total individual já inclui as parcelas das equipes e dos avulsos.';
+  return `<div class="perf-rateio"><dl>${parte('Equipes fixas',a.equipes)}${parte('Avulsos',a.avulsos)}${parte('Total individual'+(a.semValor?' · parcial':''),a.pessoas)}</dl>
+   <p${diverge?' class="perf-diverge"':''}>${aviso}</p>
+   ${a.compartilhadas?`<p>${a.participacoes} participações de grupos em ${a.total} entregas conferidas. Em ${a.compartilhadas}, mais de um grupo dividiu o valor da entrega.</p>`:''}</div>`;
+}
+
 function perfCoberturaLinhaHTML(regs){
   const k=perfCoberturaConta(regs),m=perfCoberturaMes(regs),falta=perfConferenciaPendentes(),total=k.total,conferidas=Math.max(0,total-falta);
   const fechada=!!(perfFonteAtual()&&perfFonteAtual().fechadoEm),pode=perfPodeEditar()&&!fechada;
@@ -2016,11 +2075,14 @@ function perfCoberturaLinhaHTML(regs){
      percentual é o do valor do MÊS (as lançadas mais as baixas do ERP a
      lançar) que está no ranking (conferido e com valor). O detalhe da
      cobertura mostra só os R$, sem outro percentual sobre outra base. */
-  const valor=m?`, <strong>${m.pct}% do valor do mês</strong> no ranking`:'';
+  const desconto=regs.some(r=>r.confirmado&&PERF.semPontos(r));
+  const semBase=m?perfResumoValor(regs,m).semValor:0;
+  const incompleto=semBase?' · '+semBase+(semBase===1?' registro':' registros')+' com valor a confirmar':'';
+  const valor=!m?'':!m.total?' · Sem percentual de valor disponível':desconto?`, <strong>${m.pct}% do valor conhecido</strong> conferido antes das perdas`:semBase?`, <strong>${m.pct}% do valor conhecido</strong> no ranking`:`, <strong>${m.pct}% do valor do mês</strong> no ranking`;
   const aConferir=falta&&!fechada?` · <strong>${falta} a conferir</strong> (as notas só valem depois da conferência)`:'';
   const lancar=m&&m.aLancar?` · ${m.aLancar===1?'1 baixa do ERP a lançar':m.aLancar+' baixas do ERP a lançar'} (${esc(dinheiroCasa(m.aLancarCentavos/100))}), no valor do mês e ainda fora do ranking`:'';
   const botoes=(falta&&!fechada?`<button type="button" class="btn-primary btn-sm" data-perf-filtrar="pendente">${pode?'Conferir agora':'Ver na Conferência'}</button>`:'')+(m&&m.aLancar?'<button type="button" class="btn-ghost btn-sm" data-perf-lancar>Abrir o lançamento</button>':'');
-  return `<p class="perf-aviso-linha perf-cob-mes${m&&m.baixa?' baixa':''}" title="Conferidas: as entregas com a participação confirmada. O valor do mês soma as entregas lançadas no PCP e o que o ERP já deu como entregue e falta lançar; no ranking entra o das conferidas e com valor."><span>Cobertura do mês: <strong>${conferidas} de ${total} ${total===1?'entrega conferida':'entregas conferidas'}</strong>${valor}${aConferir}${lancar}</span>${botoes}</p>`;
+  return `<p class="perf-aviso-linha perf-cob-mes${m&&m.baixa?' baixa':''}" title="Conferidas: as entregas com a participação confirmada. O valor do mês soma as entregas lançadas no PCP e o que o ERP já deu como entregue e falta lançar; no ranking entra o das conferidas e com valor."><span>Cobertura do mês: <strong>${conferidas} de ${total} ${total===1?'entrega conferida':'entregas conferidas'}</strong>${valor}${incompleto}${aConferir}${lancar}</span>${botoes}</p>`;
 }
 /* No celular a caixa vem fechada, com o resumo numa linha (o pódio volta para
    perto do topo); na tela larga ela abre sempre e o resumo some (CSS). */
@@ -2029,10 +2091,10 @@ function perfAvisosTopoHTML(regs){
   // O ponto de atenção das perdas, com o texto e os botões de sempre (o pedido do dono de 11/10/2026), agora dentro da caixa.
   const dP=typeof perdasPode==='function'&&perdasPode()&&typeof perdasDados==='function'?perdasDados():null;
   const perda=dP&&typeof perdasPontoHTML==='function'?perdasPontoHTML(dP):'',mes=perfAvisoMesSemFechamentoHTML();
-  const linhas=[perda,perfCoberturaLinhaHTML(regs),mes,fechado].filter(Boolean).join('');
+  const linhas=[perda,perfCoberturaLinhaHTML(regs),perfContaHTML(regs),mes,fechado].filter(Boolean).join('');
   if(!linhas)return '';
   const falta=perfConferenciaPendentes(),m=perfCoberturaMes(regs);
-  const resumo=[perda?'perdas por retrabalho':'',falta?falta+' a conferir':'',m?m.pct+'% do valor do mês no ranking':'',mes?'mês sem fechamento':'',fechado?'mês fechado':''].filter(Boolean).join(' · ');
+  const resumo=[perda?'perdas por retrabalho':'',falta?falta+' a conferir':'',m?.total?m.pct+'% do valor conferido':'',mes?'mês sem fechamento':'',fechado?'mês fechado':''].filter(Boolean).join(' · ');
   const largo=typeof window==='undefined'||typeof window.matchMedia!=='function'||!window.matchMedia('(max-width: 600px)').matches;
   const aberto=STATE._perfAvisosAbertos!==undefined?!!STATE._perfAvisosAbertos:largo;
   return `<details class="perf-avisos-topo" data-perf-avisos${aberto?' open':''}><summary><span aria-hidden="true">⚠</span> Avisos do período: ${esc(resumo||'ver')}</summary>${linhas}</details>`;
@@ -2298,6 +2360,7 @@ function perfRankingPessoasHTML(regs, c) {
     ${perfAvisoPodioHTML(regs, podioHTML)}
     ${podioHTML}
     ${tabela}
+    ${medida==='valor' && porValor && perfPodeVerConta()?perfRateioHTML(perfRateioConferido(PERF.comEquipes(regs,c.equipes,perfOpcoesEquipe()))):''}
     ${fora.length ? `<p class="perf-rank-nota">${fora.length} ${fora.length === 1 ? 'pessoa fica' : 'pessoas ficam'} fora deste ranking por falta de dado, e não com zero: ${fora.map(p => esc(p.nome)).join(', ')}.</p>` : ''}
   </section>`;
 }
@@ -2360,8 +2423,9 @@ function perfCortarPodio(linhas) {
 }
 let perfUltimoRanking = new Map();
 function perfIdentidadeEquipesHTML(regs,composicoes){
-  const a=PERF.coberturaEquipes(regs);
-  return `<aside class="perf-identidade" aria-label="Vínculos das equipes"><p><strong>${composicoes?'Equipe + equipe + pessoas avulsas':'Equipes fixas, com vínculo registrado'}</strong> · ${a.vinculadas} de ${a.total} entregas confirmadas com todos os grupos vinculados.</p><p>${dinheiroCasa(a.valorVinculado)} atribuídos a equipes · ${dinheiroCasa(a.valorAvulso)} em grupos avulsos${a.semValor?` · ${a.semValor} entrega(s) sem valor válido`:''}.</p>${a.comAvulsos?`<p>${a.comAvulsos} entrega(s) com pessoas avulsas ou vínculo a conferir. Elas continuam contando no individual e em Composições. <button type="button" class="inline-link" data-perf-filtrar="avulsos">Conferir esses vínculos</button></p>`:''}<small>${composicoes?'A composição mostra quem trabalhou junto. Seus integrantes não viram uma nova equipe fixa.':'Serviços compartilhados somam apenas a parcela de cada equipe. A composição completa fica na aba Composições.'} O cadastro atual não reatribui entregas antigas.</small></aside>`;
+  if(!perfPodeVerConta())return '';
+  const a=perfRateioConferido(regs);
+  return `<aside class="perf-identidade" aria-label="Vínculos das equipes"><p><strong>${composicoes?'Equipe + equipe + pessoas avulsas':'Equipes fixas, com vínculo registrado'}</strong> · ${a.vinculadas} de ${a.total} entregas confirmadas com todos os grupos vinculados.</p>${perfRateioHTML(a)}${a.semValor?`<p>${a.semValor} entrega(s) sem valor válido. Cada entrega compartilhada conta uma vez nesse total.</p>`:''}${a.comAvulsos?`<p>${a.comAvulsos} entrega(s) com pessoas avulsas ou vínculo a conferir. Elas continuam contando no individual e em Composições. <button type="button" class="inline-link" data-perf-filtrar="avulsos">Conferir esses vínculos</button></p>`:''}<small>${composicoes?'A composição mostra quem trabalhou junto. Seus integrantes não viram uma nova equipe fixa.':'Serviços compartilhados somam apenas a parcela de cada equipe. A composição completa fica na aba Composições.'} O cadastro atual não reatribui entregas antigas.</small></aside>`;
 }
 function perfRankingEquipesHTML(regs, c, vista = 'todas') {
   const medida = ['valor','entregas','producao'].includes(STATE._perfRankMedida) ? STATE._perfRankMedida : 'valor';
@@ -2417,12 +2481,12 @@ function perfRankingEquipesHTML(regs, c, vista = 'todas') {
   const fichaDe = m => { const id = String(perfIdMembro(m)); return rh.find(p => String(p.id) === id || String(p.chave) === id || String(p.chave) === String(m.chave)); };
   const rostos = x => { const ms = membrosDe(x); return ms.length ? `<span class="perf-rostos" aria-hidden="true">${ms.slice(0, 5).map(m => avatarRH(fichaDe(m) || {nome: m.nome}, 'mini')).join('')}${ms.length > 5 ? `<span class="perf-rostos-mais">+${ms.length - 5}</span>` : ''}</span>` : ''; };
   const acoes = x => {
-    if(composicoes)return `<button type="button" class="inline-link" data-perf-fonte-medida="${medida}" data-perf-composicao="${esc(x.chave)}">Ver entregas e composição</button>`;
-    const ver = `<button type="button" class="inline-link" data-perf-fonte-medida="${medida}" data-perf-grupo="${esc(x.chave)}">Ver entregas</button>`;
+    if(composicoes)return `<button type="button" class="inline-link" data-perf-fonte-medida="${medida}" data-perf-composicao="${esc(x.chave)}" aria-label="Ver entregas e composição de ${esc(x.nome)}">Ver entregas e composição</button>`;
+    const ver = `<button type="button" class="inline-link" data-perf-fonte-medida="${medida}" data-perf-grupo="${esc(x.chave)}" aria-label="Ver entregas de ${esc(x.nome)}">Ver entregas</button>`;
     if (!pode) return ver;
     const salva = c.equipes.find(e => e.id === x.chave);
     return ver + (salva
-      ? ` <button type="button" class="inline-link" data-perf-equipe="${esc(salva.id)}">Editar</button>`
+      ? ` <button type="button" class="inline-link" data-perf-equipe="${esc(salva.id)}" aria-label="Editar equipe ${esc(salva.nome)}">Editar</button>`
       : ` <button type="button" class="inline-link perf-nomear" data-perf-nomear="${esc(x.chave)}">Dar nome e logo</button>`);
   };
   const apelido = x => composicoes ? '<small class="perf-sem-nome">Participantes deste serviço</small>' : x.salva ? '' : `<small class="perf-sem-nome">${(x.membros || []).length > 1 ? 'composição sem nome' : 'individual'}</small>`;
@@ -2916,7 +2980,9 @@ function performanceRelatorioHTML() {
   // mesma equipe parecendo duas.
   // (a mesma pessoa numa linha só, como no ranking)
   // As mesmas entregas do ranking (perfRegsDoPeriodo), com a falha comprovada que vale.
-  const regs=PERF.comEquipes(perfRegsDoPeriodo(),c.equipes,perfOpcoesEquipe());
+  // A conferência preserva o valor original. O relatório adota a mesma base do pódio.
+  const regs=PERF.comEquipes(perfRegsDoPeriodo(),c.equipes,perfOpcoesEquipe())
+    .map(r=>r.avisoValor?{...r,valor:null}:r);
   const validos=regs.filter(r=>!PERF.validar(r.membros)), confirmados=validos.filter(r=>r.confirmado);
   const resumo=PERF.resumir(validos), confirmado=PERF.resumir(confirmados), grupos=PERF.dossie(regs);
   const semEquipe=regs.filter(r=>!r.membros.length).length, inconsistentes=regs.length-validos.length-semEquipe;

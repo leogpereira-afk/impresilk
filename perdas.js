@@ -753,6 +753,29 @@ function perdasIrPasso(acao) {
    fechamento (pede nova revisão) e a decisão da comissão gravada sem documento
    completo (U4, só depois de as decisões chegarem). Atraso e retorno
    antecipado não entram: ficam registrados e não tiram nada sozinhos. */
+// Na faixa, separar o serviço afetado da comissão. A apuração continua em perdaAutomatica.
+function perdasBaseAvisoHTML(d) {
+  if (!perdasPode() || !Array.isArray(d?.linhas)) return '';
+  const perdas=d.linhas.filter(l=>l.grupo==='perda');
+  const outros=perdas.filter(l=>l.perda?.doDemonstrativo && l.decisao?.demonstrativo?.exato===false);
+  if(outros.length){
+    const dia=x=>/^\d{4}-\d{2}-\d{2}$/.test(x)?x.split('-').reverse().join('/'):'data a confirmar';
+    const periodos=[...new Set(outros.map(l=>{
+      const r=l.decisao.demonstrativo;
+      return dia(r.de)+' a '+dia(r.ate);
+    }))];
+    return `<small class="perf-perda-base">A comissão inclui demonstrativo de outro período (${esc(periodos.join(', '))}). A base pode incluir parcelas fora do filtro.</small>`;
+  }
+  const itens=perdas.map(l=>l.perda);
+  if (!itens.length) return '';
+  if (itens.some(p=>!p || !Number.isSafeInteger(p.valorCentavos) || !Number.isSafeInteger(p.comissaoCentavos)))
+    return '<small class="perf-perda-base">Base ou comissão a apurar.</small>';
+  const soma=itens.reduce((s,p)=>s+p.valorCentavos,0);
+  const n=itens.filter(p=>p.doDemonstrativo).length;
+  const fonte=n===itens.length?'Comissão do demonstrativo':n?'Origem mista, com demonstrativo e estimativa':'Comissão estimada em 1% da base';
+  return `<small class="perf-perda-base">Base sem pontos de ${esc(perdasDinheiro(soma))} · ${fonte}</small>`;
+}
+
 function perdasPontoHTML(d) {
   if (!d || d.carregando || !d.resumo) return '';
   const r = d.resumo, p = r.perdaInstalacao || 0, x = r.origemADefinir || 0, xd = r.origemDefinidaDepois || 0, y = r.pessoasPendentes || 0;
@@ -768,7 +791,7 @@ function perdasPontoHTML(d) {
   if (z) partes.push(`${z} ${z === 1 ? 'decisão da comissão registrada' : 'decisões da comissão registradas'} sem documento completo: o demonstrativo só aceita a decisão documentada.`);
   const primeira = x === 1 ? d.linhas.find(l => l.grupo === 'definir' && !l.avisoFicha) : null;
   const passo = z && typeof perfChave === 'function' ? perdasPasso() : null;
-  return `<section class="perf-atencao" role="status" aria-labelledby="perf-atencao-titulo"><p><strong id="perf-atencao-titulo"><span aria-hidden="true">⚠</span> Ponto de atenção:</strong> ${esc(partes.join(' '))}</p><div class="perf-atencao-acoes"><button type="button" class="btn-ghost btn-sm" data-perf-ir="perdas">Ver as perdas por retrabalho</button>${primeira ? perdasDefinirOrigemHTML(primeira) : ''}${passo ? perdasPassoBotaoHTML(passo) : ''}</div></section>`;
+  return `<section class="perf-atencao" role="status" aria-labelledby="perf-atencao-titulo"><p><strong id="perf-atencao-titulo"><span aria-hidden="true">⚠</span> Ponto de atenção:</strong> ${esc(partes.join(' '))}${p?perdasBaseAvisoHTML(d):''}</p><div class="perf-atencao-acoes"><button type="button" class="btn-ghost btn-sm" data-perf-ir="perdas">Ver as perdas por retrabalho</button>${primeira ? perdasDefinirOrigemHTML(primeira) : ''}${passo ? perdasPassoBotaoHTML(passo) : ''}</div></section>`;
 }
 // O número do selo da aba: as O.S. com perda (retrabalho de instalação) ou com a origem a definir; 0 enquanto a apuração não chega.
 const perdasContagem = d => d && !d.carregando && d.resumo ? (d.resumo.perdaInstalacao || 0) + (d.resumo.origemADefinir || 0) + (d.resumo.origemDefinidaDepois || 0) : 0;

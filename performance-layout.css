@@ -256,7 +256,7 @@ body:has(#panel-performance.active) .frase-bar{min-height:0;padding:4px 14px;fon
 /* U3 da auditoria de 12/10/2026: os avisos do topo dos Rankings numa caixa só, em linhas curtas. */
 .perf-avisos-topo{display:grid;gap:0;margin:6px 0 10px;border:1px solid #f0d9a6;border-left:5px solid #d97706;border-radius:12px;background:#fffaf0;overflow:hidden}
 .perf-avisos-topo>summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center;gap:6px}
-@media (min-width:601px){.perf-avisos-topo>summary{display:none}}
+@media (min-width:601px){.perf-avisos-topo[open]>summary{display:none}}
 .perf-avisos-topo>*{margin:0;padding:6px 12px;font-size:.86rem;line-height:1.45;color:#3d2a00;border-radius:0;border:0;background:none}
 .perf-avisos-topo>*+*{border-top:1px solid #f3e3bf}
 .perf-avisos-topo .perf-aviso-linha{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
@@ -265,3 +265,50 @@ body:has(#panel-performance.active) .frase-bar{min-height:0;padding:4px 14px;fon
 .perf-avisos-topo .inline-link{display:inline-flex;align-items:center;min-height:40px;padding:0 4px}
 .perf-avisos-topo .perf-cob-mes.baixa{color:#8a2c0d}
 .perf-avisos-topo .perf-faixa-conferir,.perf-avisos-topo .perf-aviso{margin:0;border:0;border-radius:0;background:none}
+
+/* O que entrou no ranking. A memória do cálculo fica junto ao valor. */
+#panel-performance .perf-tabela-wrap {position:relative;min-width:0;max-width:100%}
+#panel-performance .perf-tabela .perf-sr {inset:0 auto auto 0;margin:0}
+#panel-performance .perf-ranking-ctrl,#panel-performance .perf-seg {min-width:0;max-width:100%;flex-wrap:wrap}
+#panel-performance .perf-page-tabs {position:relative;scrollbar-width:thin;scrollbar-color:#819bb0 #e8eff5}
+#panel-performance .perf-conta {padding:0 12px;background:#fffdf6}
+#panel-performance .perf-conta summary {padding:10px 0;cursor:pointer;font-weight:700;color:#674411;min-height:42px;box-sizing:border-box}
+.perf-conta-corpo {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:0 0 10px;color:#193849}
+.perf-conta-corpo>div {min-width:0;background:white;border:1px solid #e5e0d1;border-radius:10px;padding:12px 14px}
+.perf-conta-corpo h4 {margin:0 0 8px;color:#173c50;font-size:.92rem}
+.perf-conta-corpo dl {margin:0}
+.perf-conta-corpo dl>div {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;padding:4px 0;gap:2px 10px}
+.perf-conta-corpo dd,.perf-rateio dd {margin:0;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.perf-conta-corpo .perf-soma {border-top:1px solid #d8e4eb;margin-top:4px;padding-top:8px;font-weight:700;color:#155a53}
+.perf-conta p {color:#445762;font-size:.82rem;margin:6px 0 9px}
+.perf-conta-corpo p {margin:6px 0 0}
+.perf-perda-base {display:block;font-size:.83rem;margin-top:4px;font-weight:650;color:#733910}
+#panel-performance .perf-rateio {font-size:.84rem;color:#2f4d62;line-height:1.45;margin:8px 0}
+#panel-performance .perf-rateio dl {display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0}
+#panel-performance .perf-rateio dl>div {padding:2px 12px;border-left:2px solid #afc6d3}
+#panel-performance .perf-rateio dl>div:last-child {border-color:#208073}
+#panel-performance .perf-rateio dd {font-size:1.05rem;color:#14394e}
+#panel-performance .perf-rateio dl>div:last-child dd {color:#136253}
+#panel-performance .perf-rateio p {margin:3px 0}
+#panel-performance .perf-rateio .perf-diverge {font-weight:700;color:#91400d}
+#panel-performance .perf-toolbar .casa-vista button,#panel-performance .perf-ranking-opcoes summary,#panel-performance .perf-podio-acoes button,#panel-performance .perf-controles button {min-height:40px}
+@media screen and (max-width:760px){
+  .perf-conta-corpo {grid-template-columns:1fr;gap:8px}
+  .perf-conta-corpo>div {padding:10px}
+  #panel-performance .perf-rateio dl {grid-template-columns:1fr;gap:4px}
+  #panel-performance .perf-rateio dl>div {display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;justify-content:space-between;padding-inline:8px 0}
+  #panel-performance .perf-rateio dd {font-size:.95rem}
+  #panel-performance .perf-page-actions button {flex:1 1 auto;min-width:0;padding-inline:6px;white-space:normal;font-size:.79rem}
+  #panel-performance .perf-toolbar .casa-vista {width:100%;padding:0;gap:3px}
+  #panel-performance .perf-toolbar .casa-vista button {flex:1 1 auto;min-width:0;padding-inline:4px;white-space:normal;min-height:44px}
+  #panel-performance .perf-ranking-ctrl .perf-seg button {padding-inline:9px}
+  #panel-performance .perf-page-tabs {padding-bottom:4px}
+  #panel-performance .perf-controls {gap:4px}
+}
+@media screen and (max-width:760px){
+  #panel-performance .perf-quem-txt>*,#panel-performance .perf-tabela .perf-td-num {max-width:100%;white-space:normal;overflow-wrap:anywhere}
+}
+@media screen and (max-width:420px){
+  #panel-performance .perf-tabela tr {grid-template-columns:30px minmax(0,1fr);grid-template-areas:"pos quem" "pos med" "pos ent" "pos val" "pos acao"}
+}
+#panel-performance .op-prioridades summary,#panel-performance .perf-filtro-avancado summary,#panel-performance .perf-pdf-principal summary {min-height:40px;box-sizing:border-box}
