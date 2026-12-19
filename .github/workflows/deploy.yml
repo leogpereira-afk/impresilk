@@ -110,6 +110,11 @@ jobs:
           # Logos das equipes (29/09/2026): imagem do site, na raiz, na casca do sw.js.
           cp *.webp dist/
           rm -f dist/*.config.js dist/*.test.js
+          # Gerar o mapa da casca depois de compactar os arquivos, sem
+          # alterar as fontes nem a checagem de versão e de conteúdo.
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          npm run test:dist
           echo "publicando:"; ls dist
           for f in index.html equipe.html app.js casa.js performance.js operacao.js store.js sw.js divisao.js; do
             test -f "dist/$f" || { echo "FALTA $f no site"; exit 1; }
