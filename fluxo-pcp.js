@@ -149,6 +149,10 @@ function shell(){
  document.body.append(raiz);conteudo=raiz.firstChild;
  raiz.addEventListener('click',ev=>{const el=ev.target.closest('[data-fx]');if(el){ev.preventDefault();acao(el.dataset.fx,el.dataset.key,el).catch(e=>aviso(e.message))}});
  raiz.addEventListener('submit',ev=>{if(ev.target.matches('[data-form]')){ev.preventDefault();enviar(ev.target).catch(e=>aviso(e.message))}});
+ raiz.addEventListener('input',ev=>{
+  if(!mostraMapa()||!ev.target.matches('[data-busca-setores]'))return;
+  const lista=raiz.querySelector('[data-lista-setores]');if(lista)lista.innerHTML=mapaSetores(ev.target.value);
+ });
  raiz.addEventListener('change',ev=>{const el=ev.target;
   if(el.matches('[data-order]')){filtro='';filaSetor='';abrir('quadro',el.value)}
   if(el.matches('[data-item]')){escolha=el.value;previa=[];render()}
@@ -173,24 +177,116 @@ function shell(){
  new MutationObserver(ajustarGaleria).observe(conteudo,{childList:true,subtree:true});
 }
 async function abrirFluxo(posto){
- if(!raiz)shell();modo=posto?'posto':'gestao';raiz.hidden=false;ultimo=Date.now();rota='quadro';
+ if(!raiz)shell();filaSetor='';filtro='';modo=posto?'posto':'gestao';raiz.hidden=false;ultimo=Date.now();rota='quadro';
  try{terminal=JSON.parse(localStorage.getItem(local)||'null')}catch{terminal=null}
  if(!terminal?.terminal||!terminal.prova)terminal=null;
  if(posto){login();return}
  conteudo.innerHTML=avisoVazio('Consultando setores e permissões…');
- try{await ler();if(!ui.ctx.pcp&&!ui.ctx.gestao)rota='pranchas';render()}
+ try{await ler();if(!ui.ctx.pcp&&!ui.ctx.gestao)rota='pranchas';else if(mostraMapa())rota='setores';render()}
  catch(e){conteudo.innerHTML='<div class="fx-login">'+painel('<h2>Fluxo por setor</h2><p>'+h(e.message)+'</p>'+btn('Tentar novamente','reiniciar')+btn('Voltar ao PCP','sair'))+'</div>'}
+}
+// Catálogo apenas de leitura. Não alimenta permissões, roteiros, postos ou seletores de operação.
+const mapaEmpresa=[
+ ['triagem','Recepção e triagem','Comercial e criação','Setor','Receber o pedido e identificar o atendimento necessário.'],
+ ['comercial','Comercial','Comercial e criação','Setor','Acompanhar o orçamento, o aceite e o prazo combinado.'],
+ ['design','Design de criação','Comercial e criação','Fila','Preparar a criação e as propostas visuais.'],
+ ['projetos','Setor Projetos','Comercial e criação','Setor','Conferir medidas e especificações do projeto técnico.'],
+ ['arte','Arte-final e pré-impressão','Comercial e criação','Fila','Preparar o arquivo de produção e conferir a revisão do layout.'],
+ ['marketing','Marketing','Comercial e criação','Fila','Organizar as demandas de comunicação e campanhas.'],
+ ['posvenda','Pós-venda','Comercial e criação','Fila','Acompanhar o retorno do cliente e as solicitações após a entrega.'],
+ ['pcp','Coordenação de Produção','Planejamento e suprimentos','Setor','Planejar a sequência do serviço, acompanhar impedimentos e prazos.'],
+ ['compras','Compras','Planejamento e suprimentos','Fila','Acompanhar materiais solicitados e prazos de fornecimento.'],
+ ['suprimentos','Almoxarifado & Suprimentos','Planejamento e suprimentos','Setor','Separar e conferir os materiais destinados à produção.'],
+ ['manutencao','Manutenção','Planejamento e suprimentos','Fila','Acompanhar as necessidades de manutenção dos recursos.'],
+ ['impressao','Impressão','Impressão e corte','Setor','Consultar a impressão digital, a fila de produção e as máquinas vinculadas.'],
+ ['recorte','Recorte digital','Impressão e corte','Fila','Consultar os equipamentos de recorte vinculados à Impressão.'],
+ ['uv','Laser e UV','Impressão e corte','Setor','Acompanhar a preparação de peças para laser e impressão UV.'],
+ ['brindes','DTF UV e brindes','Impressão e corte','Fila','Acompanhar a personalização de brindes e o trabalho em DTF UV.'],
+ ['router','Router & Laser Fibra','Impressão e corte','Setor','Acompanhar as peças para router e laser de fibra.'],
+ ['usinagem','Corte de chapas e usinagem','Impressão e corte','Fila','Acompanhar a preparação e a usinagem de chapas.'],
+ ['acrilicos','Acrílicos','Impressão e corte','Fila','Acompanhar o corte e o acabamento de peças em acrílico.'],
+ ['metalurgia','Metalurgia','Fabricação e montagem','Fila','Organizar as demandas de fabricação de peças metálicas.'],
+ ['serralheria','Serralheria','Fabricação e montagem','Setor','Acompanhar as estruturas e os componentes de serralheria.'],
+ ['soldagem','Soldagem de letras','Fabricação e montagem','Fila','Acompanhar a soldagem e a preparação de letras.'],
+ ['montagem_letras','Montagem de letras','Fabricação e montagem','Fila','Acompanhar a montagem e a integração dos componentes das letras.'],
+ ['pintura','Pintura','Fabricação e montagem','Setor','Acompanhar a preparação de superfície, a pintura e a secagem.'],
+ ['letras','Montagem Interna e Letras','Fabricação e montagem','Setor','Reunir componentes de diferentes setores para a montagem interna.'],
+ ['portas','Montagem de Portas','Fabricação e montagem','Setor','Acompanhar a fabricação e a montagem de portas de ACM.'],
+ ['acabamento','Acabamento','Fabricação e montagem','Setor','Consultar as etapas de acabamento e conferência do piloto.'],
+ ['qualidade','Qualidade e conferência','Fabricação e montagem','Fila','Identificar as conferências de qualidade antes da expedição.'],
+ ['expedicao','Expedição','Expedição e instalação','Fila','Acompanhar a separação, a embalagem e o despacho das peças.'],
+ ['veiculos','Veículos','Expedição e instalação','Fila','Consultar a frente de transporte e apoio às saídas.'],
+ ['programacao','Programação de instalação','Expedição e instalação','Fila','Organizar a agenda, as equipes e os recursos da instalação.'],
+ ['instalacao','Montagem externa','Expedição e instalação','Setor','Acompanhar a execução das instalações de placas e a montagem em campo.'],
+ ['externo','Acabamento externo','Expedição e instalação','Setor','Acompanhar o acabamento das peças no local de entrega.'],
+ ['conferencia','Conferência da instalação','Expedição e instalação','Fila','Acompanhar as verificações finais e as pendências da instalação.'],
+ ['direcao','Diretoria','Direção e apoio','Setor','Consultar o panorama das áreas e os pontos que exigem decisão.'],
+ ['financeiro','Financeiro e RH','Direção e apoio','Setor','Identificar a frente de apoio administrativo e financeiro.'],
+ ['rh','RH e DP','Direção e apoio','Fila','Identificar a frente de gestão de pessoas e departamento pessoal.'],
+ ['ti','TI e sistemas','Direção e apoio','Fila','Identificar a frente de suporte aos sistemas e dispositivos.']
+].map(([id,nome,area,tipo,descricao])=>({id,nome,area,tipo,descricao}));
+const mostraMapa=()=>!!(ui.s?.piloto&&!ui.ctx?.posto&&(ui.ctx?.gestao||ui.ctx?.pcp));
+const normalizar=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const aliasSetor={pcp:'pcp',portas:'acm',instalacao:'instalação de placas',uv:'digital',suprimentos:'estoque',letras:'montagem interna',impressao:'digital impressora',arte:'layout',router:'corte',qualidade:'controle',projetos:'técnicos',financeiro:'administrativo'};
+function recursosMapa(id){
+ if(id!=='impressao'&&id!=='recorte')return [];
+ return ui.s.maquinas.filter(m=>m.setores.includes('impressao')&&m.uso===id);
+}
+function setoresPiloto(s){
+ return s.setores.filter(k=>['impressao','acabamento'].includes(k.id)).map(k=>k.id);
+}
+function tarefasMapa(s){
+ const ids=setoresPiloto(s);
+ return s.tarefas.filter(t=>ids.includes(t.setorId)&&!['concluida','cancelada'].includes(t.estado)&&!by(s.os,t.osId).encerrada);
+}
+function mapaSetores(busca=''){
+ const {s}=ui;
+ const q=normalizar(busca),grupos=new Map(),abertas=tarefasMapa(s),ids=setoresPiloto(s);
+ for(const k of mapaEmpresa){
+  const recursos=recursosMapa(k.id);
+  if(!normalizar([k.nome,k.area,aliasSetor[k.id],...recursos.map(m=>m.nome)].join(' ')).includes(q))continue;
+  if(!grupos.has(k.area))grupos.set(k.area,[]);
+  const piloto=ids.includes(k.id),ts=abertas.filter(t=>t.setorId===k.id);
+  const prontas=ts.filter(t=>t.estado==='fila').length,pend=ts.filter(t=>['espera','retrabalho'].includes(t.estado));
+  const alerta=pend.length,maior=Math.max(0,...pend.map(t=>t.tempo?.espera||0));
+  const legenda=!piloto?k.tipo+' · Só consulta':alerta?alerta+' em espera ou retrabalho'+(maior?' · '+tempo(maior):''):prontas?prontas+' na fila':ts.length?'Etapas previstas':'Piloto · Fila vazia';
+  grupos.get(k.area).push('<button type="button" class="fx-unidade'+(alerta?' fx-pendente':piloto?' fx-livre':'')+'" data-fx="mapa-setor" data-key="'+h(k.id)+'">'+
+   '<span class="fx-unidade-top"><b>'+h(k.nome)+'</b>'+(piloto?'<span aria-label="'+ts.length+' cartões">'+ts.length+'</span>':'')+'</span>'+
+   '<span class="fx-unidade-sub">'+h(legenda)+(recursos.length?' · '+recursos.length+' máq.':'')+'</span></button>');
+ }
+ return [...grupos].map(([nome,b],i)=>'<section class="fx-grupo fx-grupo-'+i%6+'"><h3>'+h(nome)+' <small>'+b.length+'</small></h3><div class="fx-unidades">'+b.join('')+'</div></section>').join('')||avisoVazio('Nenhum setor encontrado. Tente outra palavra.');
+}
+function setoresTela(){
+ const {s}=ui;
+ const ativos=tarefasMapa(s);
+ return '<section class="fx-mapa-top"><div><small>IMPRESILK &nbsp; / &nbsp; VISÃO GERAL</small><h2>Setores e filas de trabalho</h2><p>O piloto acompanha Impressão e Acabamento. As demais áreas estão disponíveis para consulta.</p></div>'+
+  '<div class="fx-mapa-totais">'+linha('Setores',mapaEmpresa.filter(k=>k.tipo==='Setor').length)+linha('Filas de apoio',mapaEmpresa.filter(k=>k.tipo==='Fila').length)+linha('Etapas do piloto',ativos.length)+linha('Em espera',ativos.filter(t=>t.estado==='espera').length)+'</div></section>'+
+  '<div class="fx-row fx-between fx-mapa-tools"><input data-busca-setores type="search" aria-label="Buscar setor ou máquina" placeholder="Buscar setor ou máquina" autocomplete="off">'+
+  '<span class="fx-muted">Escolha um cartão para abrir os detalhes.</span></div>'+
+  '<div data-lista-setores>'+mapaSetores()+'</div><p class="fx-muted">Estrutura de 23/12/2026 · Organograma Vivo, Patrimônio e processos do PCP. A contagem inclui apenas etapas abertas no piloto.</p>';
+}
+function filaDaEmpresa(){
+ const {s}=ui,k=by(mapaEmpresa,filaSetor);
+ if(!k.id)return setoresTela();
+ const ms=recursosMapa(k.id),ativo=setoresPiloto(s).includes(k.id);
+ const ts=tarefasMapa(s).filter(t=>t.setorId===k.id);
+ return painel('<small>'+h(k.area)+' · '+h(k.tipo)+'</small>'+barra(k.nome,btn('Todos os setores','nav','setores','fx-soft'))+
+  tag(ativo?'Piloto':'Só consulta',ativo?'mint':'gray')+'<p>'+h(k.descricao)+'</p>'+
+  (!ativo?'<p class="fx-muted">Esta área está fora do piloto. As O.S. e os tempos de espera dessa fila ainda não são medidos neste quadro.</p>':''))+
+  (ms.length?painel(barra(k.id==='recorte'?'Máquinas de recorte vinculadas à Impressão':'Impressoras vinculadas')+'<div class="fx-row">'+ms.map(m=>tag(m.nome+' · '+(m.disponivel?'Disponível':'Sem liberação'),m.disponivel?'mint':'gray')).join('')+'</div>'):'')+
+  (ativo?(ts.length?barra('Etapas abertas',tag(ts.length))+'<div class="fx-grid">'+ts.map(t=>cartao(t)).join('')+'</div>':avisoVazio('Fila vazia. Nenhuma etapa aberta neste setor.')):'');
 }
 function barraTitulo(){
  const {ctx,s}=ui;
  let menu=ctx.posto?[['quadro','Meu posto']]:ctx.pcp||ctx.gestao?[['quadro','Quadro'],['carteira','Todas as O.S.'],['roteiro','Roteiro'],['pranchas','JPGs e aprovação'],['materiais','Suprimentos'],['visitas','Instalação'],['metricas','Indicadores'],['historico','Histórico'],...(ctx.gestao?[['acessos','Acessos']]:[])]:[['pranchas','Aprovações']];
+ if(mostraMapa())menu.unshift(['setores','Setores']);
  if(s.piloto)menu=menu.filter(([v])=>!['materiais','visitas'].includes(v));
  return '<header class="fx-head"><div class="fx-wrap fx-row fx-between"><div class="fx-brand">impresilk <b>PCP</b></div><div class="fx-row">'+
  (demo?tag('Demonstração • dados fictícios','gold')+btn('Perfis','perfis'):s.piloto?tag('Piloto • Impressão e Acabamento','blue'):'')+ '<b>'+h(ctx.nome)+'</b>'+btn('Atualizar','atualizar')+btn(ctx.posto?'Trocar ID':'Sair','sair')+'</div></div></header>'+
  '<div class="fx-wrap"><div class="fx-sync" hidden>O quadro mudou. '+btn('Recarregar os dados','atualizar')+'</div>'+
  (fila.length?'<div class="fx-sync">Aguardando envio nesta sessão. '+btn('Tentar enviar','reenviar')+btn('Rever sem reenviar','desfazer-envio')+'</div>':'')+
  '<div class="fx-top fx-between fx-row"><div><small>PRODUÇÃO &nbsp; / &nbsp; '+h(ctx.funcao)+'</small><h1>'+(ctx.posto?'Meu trabalho':'Fluxo por setor')+'</h1></div>'+
- (ctx.posto?'':'<div class="fx-row"><select aria-label="Ordem de serviço" data-order>'+options(s.os.map(o=>({id:o.id,nome:'O.S. '+o.numero+'  ·  '+(o.cliente||'Ordem de serviço')})),osId)+'</select>'+(ctx.pcp?btn('＋ Planejar O.S.','nova','','fx-primary'):s.piloto&&ctx.gestao?btn('Ver candidatas','nova'):'')+'</div>')+
+ (ctx.posto?'':'<div class="fx-row">'+(s.os.length?'<select aria-label="Ordem de serviço" data-order>'+options(s.os.map(o=>({id:o.id,nome:'O.S. '+o.numero+'  ·  '+(o.cliente||'Ordem de serviço')})),osId)+'</select>':'')+(ctx.pcp?btn('＋ Planejar O.S.','nova','','fx-primary'):s.piloto&&ctx.gestao?btn('Ver candidatas','nova'):'')+'</div>')+
  '</div><nav class="fx-nav">'+menu.map(([v,l])=>btn(l,'nav',v,v===rota?'fx-selected':'')).join('')+'</nav><main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
 }
 function render(){
@@ -200,6 +296,7 @@ function render(){
  const el=conteudo.querySelector('.fx-main'),o=by(s.os,osId),ts=s.tarefas.filter(t=>t.osId===osId);
  if(atraso)avisarRevisao();
  if(s.piloto&&['visitas','materiais'].includes(rota))rota='quadro';
+ if(mostraMapa()&&rota==='setores'){el.innerHTML=filaSetor?filaDaEmpresa():setoresTela();return}
  if(rota==='acessos'){el.innerHTML=acessos();return}
  if(rota==='nova'){el.innerHTML=nova();return}
  if(!ctx.posto&&!o.id&&s.piloto&&(ctx.gestao||ctx.pcp)){
@@ -220,8 +317,8 @@ function render(){
 function cartao(t,posto=false){
  const {s}=ui,lim=s.limites?.[t.setorId],stale=lim&&t.tempo.espera>lim*3600000;
  const imagens=s.pranchas.filter(p=>p.tarefas.includes(t.id));
- return '<button class="fx-card '+(t.prioridade?'urgente':'')+'" data-fx="tarefa" data-key="'+h(t.id)+'" '+(!posto&&ui.ctx.pcp?'draggable="true"':'')+'>'+
- '<div class="fx-between fx-row"><small>'+h(posto||rota==='carteira'?'O.S. '+by(s.os,t.osId).numero+' • '+t.itemId:'ITEM '+t.itemId)+' '+(t.prioridade?' • PRIORIDADE':'')+'</small>'+tag(estados[t.estado],estadosCor[t.estado])+'</div>'+
+ return '<button class="fx-card '+(t.prioridade?'urgente':'')+'" data-fx="tarefa" data-key="'+h(t.id)+'" '+(!posto&&rota!=='setores'&&ui.ctx.pcp?'draggable="true"':'')+'>'+
+ '<div class="fx-between fx-row"><small>'+h(posto||rota==='carteira'||rota==='setores'?'O.S. '+by(s.os,t.osId).numero+' • '+t.itemId:'ITEM '+t.itemId)+' '+(t.prioridade?' • PRIORIDADE':'')+'</small>'+tag(estados[t.estado],estadosCor[t.estado])+'</div>'+
  '<strong>'+h(t.nome)+'</strong><div>'+h(t.qtd)+' un. '+h(t.lote||'')+'</div>'+
  (t.maquinaId?'<div>'+nome(s.maquinas,t.maquinaId)+'</div>':'')+
  (t.motivo?'<p class="fx-reason">'+h(t.motivo)+'</p>':'')+
@@ -254,9 +351,10 @@ function quadro(ts,o){
 function tarefa(t){
  if(!t.id)return avisoVazio('O cartão já saiu do seu posto.');
  const {s,ctx}=ui,final=['concluida','cancelada'].includes(t.estado),g=t.tempo;
+ const consulta=ramo==='setores'&&mostraMapa();
  const pode=ctx.posto&&(ctx.executar.includes(t.id)||ctx.conferir.includes(t.id));
  const livre=t.estado==='fila'&&pode&&!fila.length;
- let info='<small>O.S. '+h(by(s.os,t.osId).numero)+' · '+h(by(by(s.os,t.osId).itens,t.itemId).nome)+' · Prazo '+h(dataCurta(t.prazo))+'</small>'+barra(t.nome,btn('Voltar ao quadro','voltar'))+
+ let info='<small>O.S. '+h(by(s.os,t.osId).numero)+' · '+h(by(by(s.os,t.osId).itens,t.itemId).nome)+' · Prazo '+h(dataCurta(t.prazo))+'</small>'+barra(t.nome,btn(consulta?'Voltar ao setor':'Voltar ao quadro','voltar'))+
  '<div class="fx-row">'+tag(estados[t.estado],estadosCor[t.estado])+tag('Item '+t.itemId)+' '+tag(t.refazer?'Refazer '+t.refazer+' un.':t.qtd+' un. '+(t.lote||''))+' '+tag(by(s.setores,t.setorId).nome,'blue')+'</div>'+
  (t.instrucao?'<p class="fx-note">'+h(t.instrucao)+'</p>':'')+
  '<div class="fx-nums">'+linha('No setor',g.inicio==null?'Aguardando etapa':tempo(g.setor))+linha('Em espera',tempo(g.espera))+linha('Espera total',tempo(g.acumulada))+linha('Entrada',data(g.inicio))+'</div>'+
@@ -266,8 +364,9 @@ function tarefa(t){
  '<p class="fx-muted">Tempo trabalhado sem medição. A espera já está incluída na permanência.</p>'+
  (t.motivo?'<p class="fx-note">'+h(t.motivo)+(t.responsavel?' · '+h(t.responsavel):'')+'</p>':'')+
  '<p>Destino · '+h(t.destino.join(' / ')||'Conferência de encerramento')+'</p>'+
- '<div class="fx-row">'+(s.piloto?['Produção']:['Produção','Instalação']).map(g=>g===t.grupo?btn(g+' • '+s.pranchas.filter(p=>p.tarefas.includes(t.id)).length+' JPG','jpg',t.id,'fx-soft')+tag(t.estadoPrancha,t.estadoPrancha==='Aprovado'?'mint':'gold'):tag(g+' • Não se aplica')).join('')+'</div>'+
+ '<div class="fx-row">'+(s.piloto?['Produção']:['Produção','Instalação']).map(g=>g===t.grupo?(consulta?tag(g+' • '+s.pranchas.filter(p=>p.tarefas.includes(t.id)).length+' JPG'):btn(g+' • '+s.pranchas.filter(p=>p.tarefas.includes(t.id)).length+' JPG','jpg',t.id,'fx-soft'))+tag(t.estadoPrancha,t.estadoPrancha==='Aprovado'?'mint':'gold'):tag(g+' • Não se aplica')).join('')+'</div>'+
  (pode&&!final?'<div class="fx-two">'+['Finalizado','Retrabalho'].map((a,j)=>'<button class="fx-btn '+(j?'fx-danger':'fx-success')+'" data-fx="'+(j?'retrabalho':'finalizar')+'" data-key="'+h(t.id)+'" '+(livre?'':'disabled')+'>'+a+'</button>').join('')+'</div>':'');
+ if(consulta)return painel(info+tag('Só consulta'));
  if(ctx.posto)return painel(info);
  const prev=(t.dependencias||[]).map(k=>by(s.tarefas,k));
  info+='<div class="fx-row">'+prev.map(p=>btn('Anterior · '+p.nome,'tarefa',p.id)).join('')+'</div>';
@@ -416,7 +515,8 @@ async function acao(op,id){
   if(fila.length)return aviso('Confirme o envio antes da troca.');
   limpar();demo.perfil(id==='posto'?'pcp':id);return abrirFluxo(id==='posto');
  }
- if(op==='voltar')return abrir(['quadro','carteira','roteiro','metricas','materiais'].includes(ramo)?ramo:'quadro');
+ if(op==='voltar')return abrir(['quadro','carteira','roteiro','metricas','materiais','setores'].includes(ramo)?ramo:'quadro');
+ if(op==='mapa-setor'&&mostraMapa()&&by(mapaEmpresa,id).id){filtro='';filaSetor=id;return abrir('setores')}
  if(op==='nav'){filtro='';filaSetor='';return abrir(id)}
  if(op==='filtro'){filtro=id;return render()}
  if(op==='setor'){filtro='';filaSetor=id;return abrir(rota==='quadro'?'quadro':'carteira')}
@@ -516,7 +616,18 @@ function iniciar(){
  if(demo){abrirFluxo(false);return}
  if(dedicado){abrirFluxo(true);return}
  const gestao=document.getElementById('fx-gestao'),posto=document.getElementById('fx-posto');
- if(gestao){gestao.hidden=false;gestao.onclick=()=>{credencial=AUTH.cracha();abrirFluxo(false)}}
+ if(gestao){
+  gestao.hidden=false;gestao.onclick=()=>{credencial=AUTH.cracha();abrirFluxo(false)};
+  const app=document.getElementById('app');
+  if(app&&location.hash==='#setores'){
+   const obs=new MutationObserver(iniciarSetores);
+   function iniciarSetores(){
+    if(app.classList.contains('hidden')||!AUTH.cracha())return;
+    obs.disconnect();if(location.hash==='#setores'&&(!raiz||raiz.hidden))gestao.click();
+   }
+   obs.observe(app,{attributes:true,attributeFilter:['class']});iniciarSetores();
+  }
+ }
  if(posto){posto.hidden=false;posto.onclick=()=>location.assign('./posto.html')}
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',iniciar);else iniciar();
@@ -538,7 +649,7 @@ setInterval(async()=>{
   if(r.ctx.id!==uid){limpar();return}
   const mudou=r.s.versao>ui.s.versao;
   const revogou=ui.ctx.aprova!==r.ctx.aprova||JSON.stringify(ui.ctx.escopo)!==JSON.stringify(r.ctx.escopo)||ui.s.tarefas.some(t=>!r.s.tarefas.some(x=>x.id===t.id))||ui.s.pranchas.some(p=>!r.s.pranchas.some(x=>x.id===p.id&&x.versao===p.versao));
-  if(revogou||modo==='posto'||(!previa.length&&['quadro','carteira','metricas'].includes(rota))){
+  if(revogou||modo==='posto'||(!previa.length&&['quadro','carteira','metricas','setores'].includes(rota))){
    if(!mudou&&!revogou&&(!['quadro','metricas','tarefa'].includes(rota)||raiz.querySelector('dialog').open))return;
    if(revogou)fechar();
    if(r.s.versao>=ui.s.versao){aceitarVista(r);render()}

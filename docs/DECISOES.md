@@ -227,3 +227,7 @@ O dono autorizou “pode subir o novo pcp e começar o piloto na impressão e ac
 ## D-028 · 23/12/2026 · Cadastro de recursos do piloto
 
 O dono confirmou “Sim, incluir os outros quatro equipamentos” e autorizou a publicação após os testes. Fonte no chat do PCP, registro por codex. Amplia o catálogo de D-027 em dois modelos de impressão e dois de recorte. Vínculo pelo identificador no Patrimônio, restrito ao setor de Impressão e Recorte. Mantém o roteiro, as alçadas e a vigência originais. A condição de uso e a habilitação do operador exigem validação separada. Aplicado na v205 em fluxo-api.mjs, fluxo.mjs e fluxo-pcp.js.
+
+## D-029 · 23/12/2026 · Consulta de todos os setores
+
+O dono escolheu “Publicar só a visualização de todos os setores”. Fonte no chat do PCP, registro por codex. A v206 mostra a estrutura da empresa para gestão e PCP. Apenas as etapas já abertas no piloto de Impressão e Acabamento alimentam as contagens. Os outros setores e filas ficam em consulta, sem indicador de produção. Continuam valendo D-027 e D-028. A decisão não amplia permissões, roteiros ou postos e não autoriza gravações, migração ou publicação de servidor.
