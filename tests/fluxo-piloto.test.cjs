@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),A=require('node:assert/strict');
-const {contaPessoal,ficha,mesmaFicha,pessoasRH,escopoAutorizado,atenderFluxo}=require('../supabase/functions/pcp-sync/fluxo-api.mjs');
+const {maquinasPiloto,contaPessoal,ficha,mesmaFicha,pessoasRH,escopoAutorizado,atenderFluxo}=require('../supabase/functions/pcp-sync/fluxo-api.mjs');
 const {aplicar,vazio,visao,perfil}=require('../supabase/functions/pcp-sync/fluxo.mjs');
 const agora=Date.parse('2026-12-22T10:00:00Z');
 const adesao={chave:'impressao-acabamento',ativo:true,empresa:'impresilk',inicio:'2026-12-20',fim:'2027-01-12',setores:['impressao','acabamento']};
@@ -51,14 +51,36 @@ test('Um roteiro desde impressão até conferência, sem desvio nem ação no ER
  A.equal(visao(liberado,perfil(liberado,{papel:'admin',id:'000010'},agora)).s.piloto,true);
 });
 test('Primeira leitura exibe apenas origens e máquinas elegíveis sem alterar dados',async()=>{
- const tabelas={pcp_fluxo:null,acesso_conta:[conta],acesso_papel:papeis,painel_registros:[{id:'a',tipo:'maquina',nome:'Roland exemplo'},{tipo:'veiculo',nome:'Exemplo'},{tipo:'maquina',nome:'Router exemplo'}]};
+ const tabelas={pcp_fluxo:null,acesso_conta:[conta],acesso_papel:papeis,painel_registros:[{id:'a',tipo:'maquina',nome:'Roland SG-540'},{tipo:'veiculo',nome:'Exemplo'},{tipo:'maquina',nome:'Router exemplo'}]};
  let em=new Date().toISOString();
  const dep={...escopoAutorizado(adesao,agora),cracha:{sis:'pcp',papel:'admin',sub:'diretoria'},rh:async()=>[pessoa],sb:{
-  from(k){A.ok(Object.hasOwn(tabelas,k));const q={select:()=>q,eq:()=>q,in:()=>q,maybeSingle:async()=>({data:tabelas[k]}),then:ok=>ok(q.maybeSingle())};return q},
+  from(k){A.ok(Object.hasOwn(tabelas,k));let data=tabelas[k];const q={select:()=>q,eq:(campo,v)=>{if(campo==='colecao'&&v==='patrimonio')data=[{origem:'a',setor:'IMP',situacao:'uso'}];return q},in:()=>q,maybeSingle:async()=>({data}),then:ok=>ok(q.maybeSingle())};return q},
   rpc:async k=>k==='acesso_revogado'?{data:false}:k==='pcp_fluxo_candidatas'?{data:{em,ordens:[origem]}}:A.fail(k)
  }};
  const {s}=await atenderFluxo({op:'ler'},dep);
  A.deepEqual(s.setores.map(t=>t.id),adesao.setores);A.equal(s.pedidos.length,1);A.equal(s.os.length,0);
- A.equal(s.maquinas.length,1);A.ok(!s.maquinas[0].disponivel);A.equal(s.veiculos.length,0);
+ A.equal(s.maquinas[0].uso,'impressao');A.equal(s.maquinas.length,1);A.ok(!s.maquinas[0].disponivel);A.equal(s.veiculos.length,0);
  em=null;await A.rejects(atenderFluxo({op:'ler'},dep),/carteira/);
+});
+test('Catálogo por vínculo único no Patrimônio, setor, condição e modelo exato',()=>{
+ const nomes=['Roland SG-540','MyPrinter Z4 1801','Ampla Targa XT 3216','Baysoon BN-1602Li UV','NovaJet GTW2513','Ninacut','NovaCut AKCN-59 CCD-CS','Baysoon BN-300 UV DTF','NovaCut Magic CCD 1325 MF 300 W','Roland SG-540 cópia'];
+ const ativos=nomes.map((nome,i)=>({nome,id:'maq'+i,tipo:'maquina',status:''}));
+ const bens=ativos.map(a=>({origem:a.id,setor:'IMP',situacao:'uso'}));
+ const catalogo=maquinasPiloto(ativos,bens);
+ A.deepEqual(catalogo.map(m=>m.uso),[...Array(5).fill('impressao'),'recorte','recorte']);
+ const a=ativos[0],b=bens[0];
+ A.equal(maquinasPiloto([{...a,nome:' roland  SG-540 ',status:'Ativa'}],[b]).length,1);
+ for(const itens of [[],[b,b],[{...b,origem:'x'}],[{...b,setor:'COR'}],[{...b,situacao:'manutencao'}]])A.deepEqual(maquinasPiloto([a],itens),[]);
+ for(const itens of [[a,a],[{...a,tipo:'veiculo'}],[{...a,status:'inativa'}]])A.deepEqual(maquinasPiloto(itens,[b]),[]);
+});
+test('Registro de plotter não habilita operador nem permite imprimir nele',()=>{
+ const s=base();s.maquinas=[{id:'rec',uso:'recorte',setores:[],disponivel:false}];
+ const salvo=aplicar(s,{evento:crypto.randomUUID(),versaoFluxo:0,tipo:'recurso',classe:'maquina',id:'rec',setores:['impressao'],disponivel:false},perfil(s,{id:'000010',papel:'admin'},agora));
+ A.equal(salvo.qualificacoes.length,0);A.equal(salvo.recursos[0].disponivel,false);
+ const o=montar(salvo,{tipo:'os.abrir',pedidoId:'ficha'});
+ const p=montar(o,{tipo:'os.roteiro',osId:o.os[0].id,etapas});
+ p.maquinas[0].disponivel=true;
+ const atribuir=()=>montar(p,{tipo:'atribuir',id:p.tarefas[0].id,maquinaId:'rec',compatibilidade:true});
+ A.throws(atribuir,/recorte/);
+ p.maquinas[0].uso='impressao';A.equal(atribuir().tarefas[0].maquinaId,'rec');
 });

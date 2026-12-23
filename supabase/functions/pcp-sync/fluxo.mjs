@@ -78,7 +78,7 @@ export function motivo(s,t,agora=Date.now()){
  if(t.recurso&&!t.maquinaId)return 'Escolher uma máquina compatível';
  if(t.maquinaId&&!t.pessoaId)return 'Vincular operador habilitado';
  if(t.maquinaId&&!s.qualificacoes.some(a=>a.pessoaId===t.pessoaId&&a.recurso===t.maquinaId&&vigente(a,agora)))return 'Habilitação a confirmar';
- if(t.maquinaId&&!s.maquinas.some(m=>m.id===t.maquinaId&&m.disponivel&&m.setores.includes(t.setorId)))return 'Máquina indisponível';
+ if(t.maquinaId&&!s.maquinas.some(m=>m.id===t.maquinaId&&(!s.piloto||m.uso==='impressao')&&m.disponivel&&m.setores.includes(t.setorId)))return 'Máquina indisponível';
  return '';
 }
 export function recalcular(s,agora){
@@ -319,6 +319,7 @@ function operacao(s,c,ctx){
  case 'atribuir':{
   const p=c.pessoaId&&pessoa(s,c.pessoaId);
   const m=c.maquinaId&&obter(s.maquinas,c.maquinaId);
+  if(m&&s.piloto)exigir(m.uso==='impressao','Escolha uma impressora. O equipamento de recorte fica no cadastro do setor.');
   if(m)exigir(m.disponivel&&m.setores.includes(t.setorId)&&(!m.largura||!t.largura||m.largura>=t.largura)&&c.compatibilidade===true,'Confirme máquina, material e perfil.');
   if(p&&m)exigir(s.qualificacoes.some(a=>a.pessoaId===p.id&&a.recurso===m.id&&vigente(a,ctx.agora)),'Operador sem habilitação para a máquina.');
   if(t.visitaId||t.grupo==='Instalação')exigir(!p&&!m,'A equipe está na programação da visita.');

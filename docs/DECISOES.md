@@ -223,3 +223,7 @@ O dono autorizou “pode executar o prompt inteiro e desenvolver o sistema do pc
 ## D-027 · 23/12/2026 · Publicação e início do piloto em dois setores
 
 O dono autorizou “pode subir o novo pcp e começar o piloto na impressão e acabamento”. Fonte no chat do PCP, registro por codex. Substitui a parada antes da publicação em D-026 somente para este escopo. Aplicado na v204 em Fluxo por setor, no posto dedicado e em pcp-sync. A gestão confirma os acessos, equipamentos e alçadas. A primeira O.S. e a liberação do roteiro dependem do PCP. O escopo e o período técnico de ativação estão em docs/2026-12-23-piloto-impressao.md.
+
+## D-028 · 23/12/2026 · Cadastro de recursos do piloto
+
+O dono confirmou “Sim, incluir os outros quatro equipamentos” e autorizou a publicação após os testes. Fonte no chat do PCP, registro por codex. Amplia o catálogo de D-027 em dois modelos de impressão e dois de recorte. Vínculo pelo identificador no Patrimônio, restrito ao setor de Impressão e Recorte. Mantém o roteiro, as alçadas e a vigência originais. A condição de uso e a habilitação do operador exigem validação separada. Aplicado na v205 em fluxo-api.mjs, fluxo.mjs e fluxo-pcp.js.

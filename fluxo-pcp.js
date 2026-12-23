@@ -236,7 +236,7 @@ function quadro(ts,o){
  const pares=[['Todas',total,''],['Liberadas',ts.filter(t=>t.estado==='fila').length,'fila'],['Em espera',ts.filter(t=>t.estado==='espera').length,'espera'],['Retrabalho',ts.filter(t=>t.estado==='retrabalho').length,'retrabalho'],['Finalizadas',qtd,'concluida']];
  const arr=ts.filter(t=>t.estado!=='cancelada'&&(!filtro||t.estado===filtro)&&(!filaSetor||t.setorId===filaSetor)).sort((a,b)=>Number(!!b.prioridade)-Number(!!a.prioridade)||(b.tempo.setor-a.tempo.setor));
  const setores=s.setores.filter(g=>arr.some(t=>t.setorId===g.id));
- const maquinas=filaSetor?s.maquinas.filter(m=>m.setores.includes(filaSetor)):[];
+ const maquinas=filaSetor?s.maquinas.filter(m=>m.setores.includes(filaSetor)&&(!s.piloto||m.uso==='impressao')):[];
  const colunas=maquinas.length?[{id:'',nome:'A distribuir'},...maquinas]:setores;
  const trilhos=colunas.map((g,i)=>{
   const tt=arr.filter(t=>maquinas.length?(t.maquinaId||'')===g.id:t.setorId===g.id);
@@ -273,7 +273,7 @@ function tarefa(t){
  info+='<div class="fx-row">'+prev.map(p=>btn('Anterior · '+p.nome,'tarefa',p.id)).join('')+'</div>';
  if(ctx.pcp&&t.revisar)info+=forms('reaproveitar',campo('Referência do parecer técnico para reaproveitar',input('parecer','','text','required'))+sub('Confirmar reaproveitamento'),t.id);
  if(!ctx.pcp||final)return painel(info);
- const maquinas=s.maquinas.filter(m=>m.setores.includes(t.setorId)&&m.disponivel);
+ const maquinas=s.maquinas.filter(m=>m.setores.includes(t.setorId)&&m.disponivel&&(!s.piloto||m.uso==='impressao'));
  let edit=barra('Programar o posto')+forms('atribuir',(t.grupo!=='Instalação'?campo('Pessoa do RH',sel('pessoaId',s.pessoas.filter(p=>p.ativo),t.pessoaId,'Atribuir depois'))+
  (maquinas.length||t.recurso?campo('Máquina',sel('maquinaId',maquinas,selecionado||t.maquinaId,'A distribuir'))+chk('compatibilidade','Material, largura, perfil e máquina conferidos'):'' ):'')+
  campo('Instruções do PCP','<textarea name="instrucao" maxlength="600">'+h(t.instrucao)+'</textarea>')+chk('prioridade','Prioridade na fila',t.prioridade)+sub('Salvar programação'),t.id);
@@ -340,7 +340,7 @@ function metricas(){
  pc('Mais antigas',ord)+pc('Prazo de O.S. vencido ou em risco',ts.filter(t=>t.prazo&&t.prazo<=dia()||t.tempo.espera>(s.limites[t.setorId]||Infinity)*3600000))+
  pc('Em espera',ord.filter(t=>t.estado==='espera'))+pc('Retrabalho',ord.filter(t=>t.estado==='retrabalho'))+pc('Conferências em aberto',ts.filter(t=>t.conferencia))+(s.piloto?'':pc('Material pendente',ts.filter(t=>s.materiais.some(m=>m.tarefaId===t.id&&m.falta))))+
  pc('Reaproveitamento a decidir',s.tarefas.filter(t=>t.revisar))+(s.piloto?'':pc('Instalações por executar',ts.filter(t=>t.grupo==='Instalação')))+
- painel(barra('Máquinas disponíveis')+'<div class="fx-row">'+s.maquinas.filter(m=>m.disponivel).map(m=>btn(m.nome+' · '+ord.filter(t=>t.maquinaId===m.id).length+' em fila','setor',m.setores[0],'fx-mint')).join('')+'</div>')+
+ painel(barra('Máquinas disponíveis')+'<div class="fx-row">'+s.maquinas.filter(m=>m.disponivel&&(!s.piloto||m.uso==='impressao')).map(m=>btn(m.nome+' · '+ord.filter(t=>t.maquinaId===m.id).length+' em fila','setor',m.setores[0],'fx-mint')).join('')+'</div>')+
  painel(barra('Tempo por impedimento')+temposMotivos(s,ctx))+
  painel(barra('Permanência por setor')+'<p>Passagens de cartões ativos e finalizados. A média e a mediana usam uma observação por passagem.</p>'+
  s.setores.map(k=>{const vals=s.tarefas.filter(t=>t.setorId===k.id).flatMap(t=>t.passagens.map(a=>(a.saida||ctx.agora)-a.entrada)).sort((a,b)=>a-b);const n=vals.length;if(!n)return '';return '<div class="fx-list fx-row fx-between">'+btn(k.nome,'setor',k.id)+'<span>'+n+' passagens · Média '+tempo(vals.reduce((a,b)=>a+b,0)/n)+' · Mediana '+tempo((vals[(n-1)>>1]+vals[n>>1])/2)+'</span></div>'}).join('')+
@@ -360,6 +360,11 @@ function temposMotivos(s,ctx){
 function historico(){
  return painel(barra('Histórico do piloto')+ui.s.historico.slice().reverse().map(a=>'<div class="fx-list"><b>'+h(a.acao)+' · '+h(a.alvo)+'</b><small>'+h(a.autor)+' · '+data(a.em)+' · Revisão '+a.versao+'</small></div>').join(''));
 }
+function catalogoPiloto(s){
+ return '<p class="fx-muted">Impressão e Recorte · Para imprimir, escolha uma impressora. Vincular ao setor mantém a disponibilidade e a habilitação do operador como verificações separadas.</p>'+
+ s.maquinas.map(m=>'<div class="fx-list fx-row"><b>'+h(m.nome)+'</b>'+tag(m.uso==='recorte'?'Recorte':'Impressora')+
+  (m.setores.includes('impressao')?'Vinculada · '+(m.disponivel?'Disponível':'Sem liberação'):'Sem vínculo')+'</div>').join('');
+}
 function acessos(){
  const {s,ctx}=ui;if(!ctx.gestao)return avisoVazio('Acesso reservado à gestão.');
  const ativos=s.pessoas.filter(p=>p.ativo),p=by(ativos,verId).id?by(ativos,verId):ativos[0],id=p?.id;
@@ -373,7 +378,7 @@ function acessos(){
  chk('consultar','Consultar trabalhos atribuídos',true)+chk('executar','Executar')+chk('conferir','Conferir')+sub('Revisar permissão')))+
  painel(barra('Habilitação de recurso')+forms('acesso.habilitar',campo('Recurso',sel('maquinaId',s.maquinas,'',s.piloto?'Selecione uma máquina':'Trabalho em campo'))+campo('Validade em Brasília',input('ate','','datetime-local'))+chk('ativa','Habilitação vigente verificada')+sub('Atualizar habilitação'))+
  '<details><summary>Alçada de layout</summary>'+forms('acesso.aprovar',campo('Função autenticada',sel('funcao',['Diretoria','Coordenação','Gestão comercial'].map(id=>({id,nome:id})),esc?.funcao,''))+marcar(esc?.setores)+sub('Revisar alçada'))+'</details>')+'</div>'+
- painel('<details><summary>'+(s.piloto?'Máquinas':'Máquinas e veículos do Patrimônio')+'</summary>'+forms('recurso',campo('Ativo',sel('ativo',s.piloto?s.maquinas:[...s.maquinas,...s.veiculos]))+(s.piloto?chk('setores','Impressão',true,'impressao'):marcar())+chk('disponivel','Disponibilidade e condições validadas')+sub('Salvar recurso no piloto'))+'</details>')+
+ painel('<details><summary>'+(s.piloto?'Máquinas':'Máquinas e veículos do Patrimônio')+'</summary>'+(s.piloto?catalogoPiloto(s):'')+forms('recurso',campo('Ativo',sel('ativo',s.piloto?s.maquinas:[...s.maquinas,...s.veiculos]))+(s.piloto?chk('setores','Impressão',true,'impressao'):marcar())+chk('disponivel','Disponibilidade e condições validadas')+sub('Salvar recurso no piloto'))+'</details>')+
  painel('<details><summary>Aparelhos autorizados</summary>'+s.terminais.map(t=>'<div class="fx-row fx-list">'+h(t.nome)+' '+(t.revogado?'Revogado':btn('Revogar aparelho','posto.revogar',t.id))+'</div>').join('')+forms('posto.criar',campo('Posto',input('nome','','text','required'))+campo('Validade em dias',input('dias',30,'number','min=1 max=180'))+marcar()+sub('Gerar código único'))+'</details>');
 }
 

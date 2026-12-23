@@ -35,20 +35,35 @@ export function mesmaFicha(p,o){
  return !!p&&!p.bloqueada&&p.origemId===o.origemId&&p.erpId===o.erpId&&p.categoria===o.categoria&&p.empresa===o.empresa&&p.numero===o.numero&&p.cliente===o.cliente&&p.prazo===o.prazo&&
   p.itens.length===o.itens.length&&p.itens.every((i,k)=>i.id===o.itens[k].id&&i.nome===o.itens[k].nome&&i.qtd===o.itens[k].qtd);
 }
+// O número do ativo vincula os dois cadastros. A lista de modelos delimita o piloto.
+const impressoras=['Roland SG-540','MyPrinter Z4 1801','Ampla Targa XT 3216','Baysoon BN-1602Li UV','NovaJet GTW2513'];
+const plotters=['Ninacut','NovaCut AKCN-59 CCD-CS'];
+const modelo=nome=>String(nome||'').trim().replace(/\s+/g,' ').toLowerCase();
+const usos=new Map([...impressoras.map(n=>[modelo(n),'impressao']),...plotters.map(n=>[modelo(n),'recorte'])]);
+export function maquinasPiloto(ativos,patrimonio){
+ return ativos.flatMap(a=>{
+  const uso=usos.get(modelo(a.nome));
+  if(!uso||!a.id||a.tipo!=='maquina'||!/^(ativo|ativa)?$/i.test(a.status??'')||ativos.filter(x=>x.id===a.id).length!==1)return [];
+  const pares=patrimonio.filter(p=>p.origem===a.id);
+  if(pares.length!==1||pares[0].setor!=='IMP'||pares[0].situacao!=='uso')return [];
+  return [{...a,uso}];
+ });
+}
 async function carregar(s,{sb,rh,cfg,fontes,piloto},agora){
  // Vínculos de origem validados no piloto por ID, nunca um número ou nome aproximado.
  const escopo=fontes[s.empresa]||{};
  const ids=Object.keys(escopo.ordens||{});
  s.janelas=Array.isArray(escopo.turnos)&&escopo.turnos.length&&escopo.turnos.every(t=>Number.isSafeInteger(t.inicio)&&Number.isSafeInteger(t.fim)&&t.inicio>=0&&t.fim>t.inicio)?escopo.turnos:null;
- const [pessoas,config,ativos,origens]=await Promise.all([
+ const [pessoas,config,ativos,patrimonio,origens]=await Promise.all([
   rh(),piloto?null:cfg(),sb.from('painel_registros').select('id,registro->>tipo,registro->>nome,registro->especificacao->>lugares,registro->>status').eq('colecao','ativo').in('registro->>tipo',['maquina','veiculo']),
+  piloto?sb.from('painel_registros').select('origem:registro->>origemAtivoId,setor:registro->>setorSigla,situacao:registro->>situacao').eq('colecao','patrimonio'):{data:[]},
   piloto?sb.rpc('pcp_fluxo_candidatas'):ids.length?sb.from('pcp_registros').select('id,registro').eq('colecao','os').eq('apagado',false).in('id',ids):{data:[]}
  ]);
  s.pessoas=pessoasRH(pessoas,piloto).filter(p=>!piloto||p.ativo).map(p=>({...p,habilitado:s.qualificacoes.some(a=>a.pessoaId===p.id&&a.recurso==='campo'&&a.ate>agora)}));
  s.equipes=arr(config?.performancePCP?.equipes).filter(e=>e.ativo!==false).map(e=>({id:e.id,nome:e.nome,pessoas:arr(e.membros).map(m=>String(m.pessoaId||m.chave)).filter(id=>s.pessoas.some(p=>p.id===id&&p.ativo))}));
- const recursos=linha(ativos).filter(g=>!piloto||g.tipo==='maquina'&&/^(roland|ampla|myprinter)\b/i.test(g.nome)&&/^(ativo|ativa)?$/i.test(g.status||'')).map(g=>{
+ const recursos=(piloto?maquinasPiloto(linha(ativos),linha(patrimonio)):linha(ativos)).map(g=>{
   const r=arr(s.recursos).find(a=>a.id===g.id);
-  return {id:g.id,nome:g.nome,classe:g.tipo,lugares:Number(g.lugares)||0,disponivel:r?.disponivel===true,setores:r?.setores||[]};
+  return {id:g.id,nome:g.nome,classe:g.tipo,...(piloto?{uso:g.uso}:{}),lugares:Number(g.lugares)||0,disponivel:r?.disponivel===true,setores:r?.setores||[]};
  });
  s.veiculos=recursos.filter(a=>a.classe==='veiculo');s.maquinas=recursos.filter(a=>a.classe==='maquina');
  const fonte=linha(origens);

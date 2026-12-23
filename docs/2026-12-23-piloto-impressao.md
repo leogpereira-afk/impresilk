@@ -25,3 +25,9 @@ Acompanhar uma O.S. de adesivo ou lona com um item, desde a escolha da impressor
 - A instalação cria estrutura vazia e privada. A adesão temporária é uma segunda migração, restrita à empresa e ao par de setores. Prazo técnico de 30 dias a partir da ativação. Repetir a migração não prorroga o prazo. Ausência, falha ou expiração da adesão impedem operar. A configuração de servidor PCP_FLUXO_ATIVO=0 também suspende o piloto. Preservar o histórico ao interromper.
 - O ID individual é aceito apenas em aparelho autorizado, com troca de pessoa, prazo de sessão e restrição por tarefa. O operador encerra a sessão ao sair do posto. Não compartilhar o código de pareamento. As fotos são privadas.
 - Validações isoladas com dados fictícios cobrem a migração repetida, permissões, concorrência, alteração de origem, troca de operador, JPGs, bloqueios, retrabalho e telas de 320 a 1536 px. A produção física só pode ser confirmada pela equipe que executar a peça.
+
+## Cadastro na v205
+
+Em **Acessos → Máquinas** consulte o vínculo de cada recurso com o setor. A gestão pode salvar o vínculo deixando a disponibilidade desmarcada. Só marque a disponibilidade após validar as condições. A habilitação vigente de cada operador é independente.
+
+O catálogo exige uma referência única ao ativo no Patrimônio, setor IMP, situação de uso e modelo previsto. Se faltar uma referência ou houver divergência, conferir a origem. Os dois modelos de recorte aparecem no cadastro. A fila de impressão oferece apenas impressoras compatíveis com a operação. A rota do piloto continua com impressão, acabamento e conferência.
