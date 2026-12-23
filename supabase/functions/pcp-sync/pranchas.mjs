@@ -42,7 +42,7 @@ function destino(s,p,t) {
     if (!idOk(t.visitaId) || !idOk(t.equipeId) || !pertence(s,v) || v.osId!==t.osId || v.equipeId!==t.equipeId ||
         !Array.isArray(v.tarefas) || !v.tarefas.includes(t.id) || !pertence(s,unico(s.equipes,t.equipeId))) return null
   }
-  return {id:t.id,setorId:t.setorId,lote:String(t.lote??''),visitaId:t.visitaId||'',equipeId:t.equipeId||'',
+  return {id:t.id,setorId:t.setorId,...(t.revisaoSetor?{revisaoSetor:t.revisaoSetor}:{}),lote:String(t.lote??''),visitaId:t.visitaId||'',equipeId:t.equipeId||'',
     componente:String(t.componenteId??t.componente??''),posicao:String(t.posicao??''),qtd:String(t.qtd??'')}
 }
 function conferir(s,p,t) {

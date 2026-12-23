@@ -7,14 +7,14 @@ const src=fs.readFileSync(require.resolve('../fluxo-pcp.js'),'utf8');
 function preparar(ctx={gestao:true}){
  const document={body:{hasAttribute:()=>false},getElementById:()=>null,readyState:'loading',addEventListener(){}};
  const env={window:{},location:{protocol:'https:',hostname:'teste.invalid'},document,setInterval(){}};
- vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'Object.assign(globalThis,{ui,mostraMapa,mapaEmpresa,mapaSetores,setoresTela,iniciar,detalhe(id){rota="setores";filaSetor=id;return filaDaEmpresa()},ver(t,origem){ramo=origem;return tarefa(t)}});})();'),env);
+ vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'Object.assign(globalThis,{ui,mostraMapa,mapaEmpresa,mapaSetores,setoresTela,iniciar,barraTitulo,acessos,detalheEquipe,detalhe(id){rota="setores";filaSetor=id;return filaDaEmpresa()},ver(t,origem){ramo=origem;return tarefa(t)}});})();'),env);
  env.ui.ctx=ctx;
  env.ui.s={piloto:true,os:[],setores:[{id:'impressao'},{id:'acabamento'}],maquinas:[],tarefas:[]};
  return env;
 }
-test('Mapa para gestão e PCP, sem ampliar acesso de postos ou outros perfis',()=>{
- for(const ctx of [{gestao:true},{pcp:true}])assert.equal(preparar(ctx).mostraMapa(),true);
- for(const ctx of [null,{posto:true,pcp:true},{aprova:true},{}])assert.equal(preparar(ctx).mostraMapa(),false);
+test('Mapa após entrada de gestão, PCP, posto ou aprovador, restrito ao piloto',()=>{
+ for(const ctx of [{gestao:true},{pcp:true},{posto:true},{aprova:true}])assert.equal(preparar(ctx).mostraMapa(),true);
+ for(const ctx of [null,{}])assert.equal(preparar(ctx).mostraMapa(),false);
  const e=preparar();e.ui.s.piloto=false;assert.equal(e.mostraMapa(),false);
 });
 test('17 setores e 20 filas distintas, com 35 áreas de consulta sem contagem ou ações operacionais',()=>{
@@ -78,4 +78,34 @@ test('Uma etapa do piloto aberta pelo mapa é somente leitura mesmo para PCP',()
  assert.match(detalhe,/Voltar ao setor/);
  assert.doesNotMatch(detalhe,/<form|data-fx="(?!voltar")/);
  assert.match(e.ver(t,'quadro'),/data-form="atribuir"/);
+});
+test('Posto e aprovador consultam todos os setores, sem contagens parciais, ações ou nomes de outros usuários',()=>{
+ for(const ctx of [{posto:true,executar:['t'],conferir:['t']},{aprova:true}]){
+  const e=preparar(ctx),s=e.ui.s;
+  s.setores=[{id:'impressao'}];s.maquinas=[{id:'m',nome:'Privada'}];
+  s.os=[{id:'a',numero:'987',itens:[]}];
+  s.tarefas=[{id:'t',osId:'a',nome:'Detalhe protegido',estado:'fila',setorId:'impressao',tempo:{},destino:[]}];
+  s.pranchas=[];
+  assert.match(e.barraTitulo(),/data-key="setores"/);
+  assert.doesNotMatch(e.barraTitulo(),/data-key="acessos"/);
+  const html=e.setoresTela();
+  assert.equal((html.match(/data-fx="mapa-setor"/g)||[]).length,37);
+  assert.doesNotMatch(html,/Fila vazia|Em espera|Etapas do piloto|Privada|987|Detalhe protegido|cartões/);
+  for(const k of e.mapaEmpresa)assert.doesNotMatch(e.detalhe(k.id),/Privada|987|Detalhe protegido|data-fx="(?!nav")|<form/);
+  assert.doesNotMatch(e.ver(s.tarefas[0],'setores'),/data-fx="(finalizar|retrabalho)"/);
+  if(ctx.posto)assert.match(e.ver(s.tarefas[0],'quadro'),/data-fx="finalizar"/);
+ }
+});
+test('A prévia de Acessos mostra o catálogo inteiro sem expor dados de gestão',()=>{
+ const e=preparar(),s=e.ui.s;
+ Object.assign(s,{visitas:[],aprovadores:[],terminais:[],acessos:[],pessoas:[],qualificacoes:[]});
+ const antes=JSON.stringify(s);
+ assert.match(e.acessos(),/Ver como a equipe/);
+ assert.equal(JSON.stringify(s),antes);
+ e.ui.s=null;
+ const html=e.setoresTela(true);
+ assert.equal((html.match(/Só consulta/g)||[]).length,38);
+ assert.match(e.mapaSetores('acrilicos',true),/Acrílicos/);
+ assert.match(e.detalheEquipe('compras'),/Compras/);
+ assert.doesNotMatch(html,/data-form|Liberar módulo|Fila vazia/);
 });

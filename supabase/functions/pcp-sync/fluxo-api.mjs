@@ -38,14 +38,15 @@ export function mesmaFicha(p,o){
 // O número do ativo vincula os dois cadastros. A lista de modelos delimita o piloto.
 const impressoras=['Roland SG-540','MyPrinter Z4 1801','Ampla Targa XT 3216','Baysoon BN-1602Li UV','NovaJet GTW2513'];
 const plotters=['Ninacut','NovaCut AKCN-59 CCD-CS'];
+const corte=['M1530LCW 150W corte laser fibra','NovaCut Magic CCD 1325 MF 300 W','Router CNC Jaragua Solid 50192','Seccionadora Vertical ACM'];
 const modelo=nome=>String(nome||'').trim().replace(/\s+/g,' ').toLowerCase();
-const usos=new Map([...impressoras.map(n=>[modelo(n),'impressao']),...plotters.map(n=>[modelo(n),'recorte'])]);
+const usos=new Map([...impressoras.map(n=>[modelo(n),'impressao']),...plotters.map(n=>[modelo(n),'recorte']),...corte.map(n=>[modelo(n),'corte'])]);
 export function maquinasPiloto(ativos,patrimonio){
  return ativos.flatMap(a=>{
   const uso=usos.get(modelo(a.nome));
   if(!uso||!a.id||a.tipo!=='maquina'||!/^(ativo|ativa)?$/i.test(a.status??'')||ativos.filter(x=>x.id===a.id).length!==1)return [];
   const pares=patrimonio.filter(p=>p.origem===a.id);
-  if(pares.length!==1||pares[0].setor!=='IMP'||pares[0].situacao!=='uso')return [];
+  if(pares.length!==1||pares[0].setor!==(uso==='corte'?'COR':'IMP')||pares[0].situacao!=='uso')return [];
   return [{...a,uso}];
  });
 }

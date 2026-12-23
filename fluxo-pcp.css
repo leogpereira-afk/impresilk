@@ -165,3 +165,51 @@
  .fx-unidades{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
  .fx button.fx-unidade{padding:12px;min-height:80px}
 }
+dialog.fx.fx-catalogo[open]{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;overflow:auto;padding:20px 0;background:var(--fx-fundo);color:var(--fx-tinta)}
+dialog.fx.fx-catalogo [data-corpo-mapa]{margin-top:20px}
+
+/* Quadro de produção e distribuição de uma única etapa por fila. */
+.fx .fx-nav[hidden]{display:none}
+.fx .fx-unidade{background:white;border:1px solid var(--fx-borda);margin-bottom:10px;border-radius:14px;box-shadow:var(--fx-sombra);overflow:hidden}
+.fx .fx-unidade .fx-card{border:0;box-shadow:none;margin:0;padding-bottom:9px;border-radius:0;cursor:grab}
+.fx .fx-unidade .fx-card.urgente{border-left:4px solid #d79939}
+.fx .fx-unidade:focus-within,.fx .fx-marcado{outline:2px solid #5242d2;outline-offset:-2px}
+.fx-move{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;padding:0 12px 8px}
+.fx .fx-move .fx-btn{padding:5px 4px;min-height:30px;color:#4436bb;font-size:12px}
+.fx .fx-move .fx-btn:hover{background:#eaeafd}
+.fx .fx-move-error{color:#aa2535;font-weight:600}
+.fx .fx-arrastando{opacity:.55}
+.fx .fx-alvo{outline:2px dashed #4438ca;outline-offset:-3px;background:#dcdffd}
+.fx .fx-atalhos{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+.fx .fx-atalhos button{padding:6px 10px;min-height:32px;font-size:12px}
+.fx .fx-maquina{display:flex;flex-grow:1;max-width:350px;flex-direction:column;min-height:415px;flex-basis:clamp(228px,calc((100% - 70px)/6),320px);padding:13px 11px;overflow-wrap:anywhere;border-top:0}
+.fx .fx-maquina .fx-lane{padding-bottom:0}
+.fx-maquina .fx-lane b{font-size:16px}
+.fx-maquina i{display:inline-block;height:9px;width:9px;background:#008066;margin-right:8px;border-radius:50%}
+.fx-maquina:first-child i{background:#5342cd}
+.fx-travada i{background:#7f899a}
+.fx .fx-maquina .fx-mlabel{margin:5px 5px 18px;color:#576579;font-size:13px}
+.fx .fx-faixa,.fx .fx-soltar,.fx .fx-parada{border-radius:12px;padding:16px;display:flex;gap:10px;align-items:center;background:#eeedff;flex-wrap:wrap}
+.fx .fx-faixa{margin:16px 0;justify-content:space-between;font-size:14px}
+.fx .fx-faixa span{overflow-wrap:anywhere}
+.fx .fx-soltar,.fx .fx-parada{flex-direction:column;background:white;margin-bottom:10px;align-items:stretch}
+.fx .fx-soltar{text-align:center;color:#4f42c6;border:2px dashed #847ddd;background:#ffffffb0}
+.fx .fx-parada{align-items:flex-start}
+.fx .fx-parada p{margin:0;color:#5a677b}
+.fx .fx-rodape-fila{padding:25px 4px 6px;margin-top:auto;font-weight:650;color:#53617a}
+.fx .fx-travada .fx-rodape-fila{color:#ac3741}
+.fx .fx-mini{display:grid;background:white;border-radius:12px;padding:10px}
+.fx .fx-mini button{white-space:normal;text-align:left;min-height:43px}
+.fx .fx-maquinas h1{margin:6px 0}
+.fx .fx-pedido{cursor:default}
+.fx .fx-main>.fx-hero+.fx-row{margin:20px 0 12px}
+.fx .fx-ajustes{margin-top:0}
+.fx dialog:has([data-efeito]){width:min(440px,94vw);overflow-wrap:anywhere}
+.fx .fx-top select,.fx .fx-main select,.fx .fx-top>.fx-row{max-width:100%;min-width:0}
+.fx [data-efeito] label+label{margin-top:15px}
+@media(max-width:650px){
+ .fx .fx-maquina{flex-basis:min(295px,85vw)}
+ .fx .fx-move .fx-btn{min-height:40px}
+ .fx .fx-top>.fx-row{width:100%}
+ .fx [data-order]{width:100%}
+}

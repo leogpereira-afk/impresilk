@@ -231,3 +231,7 @@ O dono confirmou “Sim, incluir os outros quatro equipamentos” e autorizou a 
 ## D-029 · 23/12/2026 · Consulta de todos os setores
 
 O dono escolheu “Publicar só a visualização de todos os setores”. Fonte no chat do PCP, registro por codex. A v206 mostra a estrutura da empresa para gestão e PCP. Apenas as etapas já abertas no piloto de Impressão e Acabamento alimentam as contagens. Os outros setores e filas ficam em consulta, sem indicador de produção. Continuam valendo D-027 e D-028. A decisão não amplia permissões, roteiros ou postos e não autoriza gravações, migração ou publicação de servidor.
+
+## D-030 · 23/12/2026 · Entrada em cartões e distribuição
+
+O dono pediu “eu quero que ele abre assim” indicando o Quadro por setor, com movimentação entre setores, configurações separadas e uma fila por máquina, inclusive em Corte. Confirmou “sim” ao pedido de publicação de tela, servidor e passagem da reserva, com execução restrita aos postos autorizados. Fonte no chat do PCP. Registro por codex na v207. Complementa D-027 e D-028 e substitui a restrição de D-029 para programação do quadro. A visualização geral para a equipe autenticada continua limitada ao mapa. Somente a gestão e o PCP movimentam os cartões. Mover não finaliza, nem libera operador, equipamento ou ordem. Corte recebe programação, com execução fora do piloto. Impressão inclui duas filas de recorte separadas das cinco de impressão. Ver docs/2026-12-23-consulta-equipe.md.
