@@ -1,0 +1,183 @@
+// Adaptador privado do piloto. Não altera fichas de origem, estoque ou ERP.
+import {exigir,vazio,perfil,recalcular,aplicar,visao} from './fluxo.mjs';
+import {validarJpeg,podeLer} from './pranchas.mjs';
+const enc=new TextEncoder();
+export async function digest(v){
+ const hash=await crypto.subtle.digest('SHA-256',typeof v==='string'?enc.encode(v):v);
+ return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+}
+const ticket=()=>crypto.randomUUID()+crypto.randomUUID();
+const arr=x=>Array.isArray(x)?x:[];
+function linha(res){exigir(!res.error,'Não foi possível validar os dados de origem.',503);return res.data}
+async function guardar(db,nova){
+ const {data,error}=await db.select('revisao').maybeSingle();
+ if(error?.code==='23505'||(!data&&!error))exigir(false,'Outra sessão atualizou a ficha. Recarregue o quadro.',409);
+ exigir(!error&&data?.revisao===nova,'Não foi possível confirmar a gravação.',503);
+}
+function selecionarPosto(s,id,agora){
+ return exigir(s.terminais.find(t=>t.id===id&&!t.revogado&&t.ate>agora),'Este terminal precisa de autorização da gestão.',403);
+}
+const camposExternos=['pessoas','maquinas','veiculos','pedidos','equipes','evidencias','fontes','janelas'];
+export function pessoasRH(rows,piloto=false){
+ return rows.filter(g=>typeof g.idPessoa==='string'&&/^\d{6}$/.test(g.idPessoa)).map(g=>({
+  id:g.idPessoa,nome:String(g.nome||''),ativo:(!piloto||g.empresa==='Impresilk'&&!rows.some(a=>arr(a.idPessoaAnteriores).includes(g.idPessoa)))&&!!g.nome&&!g.idPessoaBloqueado&&!g.dataDesligamento&&['ativo','experiencia','direcao','aviso'].includes(g.statusId)
+   &&rows.filter(a=>a.idPessoa===g.idPessoa).length===1
+ }));
+}
+export function ficha(origem,empresa){
+ const g=origem.registro;
+ const itens=arr(g.itens).map(i=>({id:String(i.uid||i.id||i.item||''),nome:String(i.descricao||'Item'),qtd:Number(i.qtde)}));
+ const bloqueada=!itens.length||!itens.every(i=>i.id&&Number.isSafeInteger(i.qtd)&&i.qtd>0)||new Set(itens.map(i=>i.id)).size!==itens.length;
+ return {id:origem.id,origemId:origem.id,...(origem.erpId?{erpId:origem.erpId,categoria:origem.categoria}:{}),empresa,numero:String(g.numero||''),cliente:String(g.cliente||''),prazo:String(g.prazoCombinado||g.previsaoEntrega||'').slice(0,10),itens,bloqueada:bloqueada||!g.numero||!!g.arquivadaEm||!!g.finalizadaEm||/cancel/i.test(String(g.statusERP))};
+}
+// JSONB pode devolver propriedades em ordem diferente sem alterar o serviço.
+export function mesmaFicha(p,o){
+ return !!p&&!p.bloqueada&&p.origemId===o.origemId&&p.erpId===o.erpId&&p.categoria===o.categoria&&p.empresa===o.empresa&&p.numero===o.numero&&p.cliente===o.cliente&&p.prazo===o.prazo&&
+  p.itens.length===o.itens.length&&p.itens.every((i,k)=>i.id===o.itens[k].id&&i.nome===o.itens[k].nome&&i.qtd===o.itens[k].qtd);
+}
+async function carregar(s,{sb,rh,cfg,fontes,piloto},agora){
+ // Vínculos de origem validados no piloto por ID, nunca um número ou nome aproximado.
+ const escopo=fontes[s.empresa]||{};
+ const ids=Object.keys(escopo.ordens||{});
+ s.janelas=Array.isArray(escopo.turnos)&&escopo.turnos.length&&escopo.turnos.every(t=>Number.isSafeInteger(t.inicio)&&Number.isSafeInteger(t.fim)&&t.inicio>=0&&t.fim>t.inicio)?escopo.turnos:null;
+ const [pessoas,config,ativos,origens]=await Promise.all([
+  rh(),piloto?null:cfg(),sb.from('painel_registros').select('id,registro->>tipo,registro->>nome,registro->especificacao->>lugares,registro->>status').eq('colecao','ativo').in('registro->>tipo',['maquina','veiculo']),
+  piloto?sb.rpc('pcp_fluxo_candidatas'):ids.length?sb.from('pcp_registros').select('id,registro').eq('colecao','os').eq('apagado',false).in('id',ids):{data:[]}
+ ]);
+ s.pessoas=pessoasRH(pessoas,piloto).filter(p=>!piloto||p.ativo).map(p=>({...p,habilitado:s.qualificacoes.some(a=>a.pessoaId===p.id&&a.recurso==='campo'&&a.ate>agora)}));
+ s.equipes=arr(config?.performancePCP?.equipes).filter(e=>e.ativo!==false).map(e=>({id:e.id,nome:e.nome,pessoas:arr(e.membros).map(m=>String(m.pessoaId||m.chave)).filter(id=>s.pessoas.some(p=>p.id===id&&p.ativo))}));
+ const recursos=linha(ativos).filter(g=>!piloto||g.tipo==='maquina'&&/^(roland|ampla|myprinter)\b/i.test(g.nome)&&/^(ativo|ativa)?$/i.test(g.status||'')).map(g=>{
+  const r=arr(s.recursos).find(a=>a.id===g.id);
+  return {id:g.id,nome:g.nome,classe:g.tipo,lugares:Number(g.lugares)||0,disponivel:r?.disponivel===true,setores:r?.setores||[]};
+ });
+ s.veiculos=recursos.filter(a=>a.classe==='veiculo');s.maquinas=recursos.filter(a=>a.classe==='maquina');
+ const fonte=linha(origens);
+ if(piloto)exigir(fonte?.em&&Array.isArray(fonte.ordens),'A carteira do Mubi está indisponível ou sem atualização há mais de duas horas. Tente atualizar novamente.',503);
+ const rows=piloto?fonte.ordens:fonte;
+ s.pedidos=rows.map(r=>ficha(r,s.empresa));
+ s.evidencias=[];
+ for(const o of s.os){
+  const p=s.pedidos.find(p=>p.id===o.origemId);
+  o.bloqueada=!mesmaFicha(p,o);
+  const row=rows.find(r=>r.id===o.origemId)?.registro;
+  if(!row||piloto)continue;
+  const grupo=escopo.ordens[o.origemId];
+  // Chaves de provas previamente classificadas e vinculadas ao espelho.
+  for(const e of arr(grupo?.evidencias)){
+   if(!e.id||!e.visitaId||!['antes','durante','depois','relato','aceite'].includes(e.tipo))continue;
+   const fotos=[...arr(row.fotosCheckinIds),...arr(row.fotosRetornoIds)];
+   const existe=e.tipo==='relato'?row.relatoId===e.id||arr(row.relatos).some(a=>a.id===e.id):e.tipo==='aceite'?row.aceiteId===e.id:fotos.includes(e.id);
+   if(existe)s.evidencias.push({id:e.id,tipo:e.tipo,nome:e.tipo+' · '+e.visitaId,osId:o.id,visitaId:e.visitaId});
+  }
+ }
+ s.fontes=piloto?{em:Date.parse(fonte.em),ordens:rows.length,origem:'PCP / Mubi · adesivos e lonas'}:{em:agora,ordens:rows.length,esperadas:ids.length,origem:'PCP / Mubi • ordens validadas para o piloto'};
+ recalcular(s,agora);
+}
+export function contaPessoal(cracha,papeis,contas,agora){
+ const correspondencias=contas.filter(a=>papeis.some(p=>p.conta_id===a.id&&(p.login===cracha.sub||a.usuario===cracha.sub)));
+ const a=correspondencias[0];
+ exigir(correspondencias.length===1&&a.ativo&&a.tipo==='pessoa'&&(!a.valido_ate||Date.parse(a.valido_ate)>agora)&&
+   typeof a.id_pessoa==='string'&&/^\d{6}$/.test(a.id_pessoa)&&(!cracha.id||cracha.id===a.id_pessoa),
+   'Entre com uma conta pessoal do PCP vinculada ao RH.',403);
+ return {...cracha,id:a.id_pessoa};
+}
+async function identificar(s,b,dep,agora){
+ const {sb,cracha}=dep, empresa=s.empresa;
+ if(!b.terminal){
+  exigir(cracha?.sis==='pcp'&&cracha.sub&&!cracha.montagemIndividual&&!['montagem','instalador'].includes(cracha.papel),'Entre na sua conta do PCP.',403);
+  const res=await sb.rpc('acesso_revogado',{p_sistema:'pcp',p_sub:cracha.sub,p_papel:cracha.papel});
+  exigir(!res.error&&res.data===false,'Não foi possível validar a sessão de gestão.',403);
+  if(dep.piloto){
+   const papeis=linha(await sb.from('acesso_papel').select('conta_id,login').eq('sistema','pcp').eq('papel',cracha.papel).eq('ativo',true));
+   const contas=papeis.length?linha(await sb.from('acesso_conta').select('id,usuario,tipo,id_pessoa,ativo,valido_ate').in('id',papeis.map(p=>p.conta_id))):[];
+   return {user:contaPessoal(cracha,papeis,contas,agora)};
+  }
+  return {user:cracha};
+ }
+ const terminal=selecionarPosto(s,b.terminal,agora);
+ const tabela=()=>sb.from('pcp_fluxo_postos');
+ const filtro=q=>q.eq('empresa',empresa).eq('terminal',terminal.id);
+ const row=linha(await filtro(tabela().select('*')).maybeSingle());
+ if(b.op==='parear'){
+  exigir(!row&&b.codigo&&terminal.hash===await digest(b.codigo),'Código inválido ou já usado.',403);
+  const prova=ticket();
+  await guardar(tabela().insert({empresa,terminal:terminal.id,prova:await digest(prova),inicio:agora}),1);
+  return {resposta:{prova}};
+ }
+ exigir(row&&row.prova===await digest(String(b.prova||'')),'Este aparelho não está autorizado.',403);
+ const gravar=async dados=>guardar(filtro(tabela().update({...dados,revisao:row.revisao+1})).eq('revisao',row.revisao),row.revisao+1);
+ if(b.op==='identificar'){
+  const recente=agora-row.inicio<300000,tentativas=recente?row.tentativas:0;
+  exigir(tentativas<5,'Aguarde cinco minutos antes de tentar novamente.',429);
+  const usuario=s.pessoas.filter(p=>p.id===b.pessoaId&&p.ativo);
+  let valido=false;
+  try{if(usuario.length===1){perfil(s,usuario[0],agora,terminal);valido=true}}catch{valido=false}
+  if(!valido){await gravar({tentativas:tentativas+1,inicio:recente?row.inicio:agora,sessao:null,pessoa:null});exigir(false,'Acesso indisponível para este posto.',403)}
+  const sessao=ticket();
+  await gravar({tentativas:0,sessao:await digest(sessao),pessoa:b.pessoaId,validade:agora+900000});
+  return {resposta:{sessao}};
+ }
+ exigir(row.sessao&&row.validade>agora&&row.sessao===await digest(String(b.sessao||'')),'Sessão encerrada. Identifique-se novamente.',403);
+ if(b.op==='sair'){await gravar({sessao:null,pessoa:null});return {resposta:{ok:true}}}
+ return {user:{id:row.pessoa},terminal,versao:row.revisao,sessao:row.sessao};
+}
+export async function atenderFluxo(b,dep){
+ const {empresa,sb}=dep;
+ exigir(/^[a-z0-9_-]{1,64}$/i.test(empresa),'Piloto ainda não ativado.',403);
+ const agora=Date.now();
+ const tab=()=>sb.from('pcp_fluxo');
+ const row=linha(await tab().select('estado,revisao').eq('empresa',empresa).maybeSingle());
+ const s=row?.estado||vazio(empresa);
+ if(dep.piloto){
+  exigir(empresa==='impresilk'&&(!row||s.piloto===true),'Verifique a configuração do piloto.',409);
+  s.piloto=true;
+  s.setores=s.setores.filter(k=>['impressao','acabamento'].includes(k.id));
+ }
+ if(b.terminal&&b.op==='identificar')s.pessoas=pessoasRH(await dep.rh(),dep.piloto);
+ const auth=await identificar(s,b,dep,agora);
+ if(auth.resposta)return auth.resposta;
+ await carregar(s,dep,agora);
+ const ctx=perfil(s,auth.user,agora,auth.terminal);
+ if(b.op==='ler')return visao(s,ctx);
+ const bucket=sb.storage.from('pcp-fluxo-privado');
+ if(b.op==='imagem'){
+  const p=s.pranchas.find(p=>p.id===b.id);
+  exigir(p&&podeLer(s,p,ctx),'Arquivo não disponível para essa tarefa.',403);
+  const obj=linha(await bucket.download(empresa+'/'+p.blobId));
+  exigir(await digest(await obj.arrayBuffer())===p.digest,'Conteúdo divergente. Fale com o PCP.',409);
+  const atual=linha(await tab().select('revisao').eq('empresa',empresa).maybeSingle());
+  exigir(atual?.revisao===s.versao,'A prancha mudou. Atualize a tela.',409);
+  await identificar(s,b,dep,Date.now());
+  return obj;
+ }
+ exigir(b.op==='executar'&&b.cmd,'Operação inválida.');
+ const cmd={...b.cmd};delete cmd.blobId;delete cmd.digest;delete cmd.hash;
+ if(s.eventos.some(e=>e.id===cmd.evento&&e.por===ctx.id))return visao(s,ctx);
+ let arquivo,codigo;
+ if(cmd.tipo==='posto.criar'&&ctx.gestao){codigo=ticket();cmd.hash=await digest(codigo)}
+ if(cmd.tipo==='jpg.enviar'||cmd.tipo==='jpg.revisar'){
+  exigir(ctx.pcp&&typeof cmd.jpeg==='string'&&cmd.jpeg.length<=5700000,'Arquivo fora do limite ou sem permissão.');
+  arquivo=Uint8Array.from(atob(cmd.jpeg.replace(/^data:image\/jpeg;base64,/,'')),c=>c.charCodeAt(0));
+  validarJpeg(arquivo);cmd.digest=await digest(arquivo);cmd.blobId=crypto.randomUUID();
+ }
+ const novo=aplicar(s,cmd,ctx);
+ if(arquivo&&novo.pranchas.some(p=>p.blobId===cmd.blobId))linha(await bucket.upload(empresa+'/'+cmd.blobId,arquivo,{contentType:'image/jpeg',upsert:false}));
+ const persistido={...novo};for(const k of camposExternos)delete persistido[k];
+ const dados={empresa,revisao:novo.versao,estado:persistido,atualizado_em:new Date(agora).toISOString()};
+ if(auth.terminal){
+  const salvo=linha(await sb.rpc('pcp_fluxo_salvar_posto',{p_empresa:empresa,p_terminal:auth.terminal.id,p_pessoa:ctx.id,p_sessao:auth.sessao,p_versao_posto:auth.versao,p_versao:s.versao,p_estado:persistido}));
+  exigir(salvo===true,'A sessão ou o quadro mudou. Identifique-se novamente e confira a tarefa.',409);
+ }else await guardar(row?tab().update(dados).eq('empresa',empresa).eq('revisao',row.revisao):tab().insert(dados),novo.versao);
+ const resposta=visao(novo,perfil(novo,auth.user,agora,auth.terminal));
+ if(codigo)resposta.pareamento=novo.terminais.at(-1).id+'.'+codigo;
+ return resposta;
+}
+
+export function escopoAutorizado(adesao,agora,interruptor,empresaConfigurada){
+ const ok=(!interruptor||interruptor==='1')&&adesao?.ativo===true&&adesao.chave==='impressao-acabamento'&&
+  adesao.empresa==='impresilk'&&(!empresaConfigurada||empresaConfigurada===adesao.empresa)&&
+  Array.isArray(adesao.setores)&&adesao.setores.length===2&&adesao.setores[0]==='impressao'&&adesao.setores[1]==='acabamento'&&
+  Date.parse(adesao.inicio)<=agora&&agora<Date.parse(adesao.fim)&&Date.parse(adesao.fim)-Date.parse(adesao.inicio)<=31*86400000;
+ exigir(ok,'O piloto de produção não está ativo para este escopo.',403);
+ return {empresa:adesao.empresa,piloto:true,fontes:{}};
+}

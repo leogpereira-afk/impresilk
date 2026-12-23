@@ -203,3 +203,23 @@ Dono: "o motorista também tem que ser selecionado pelo cadastro do RH, sem digi
 Dono: "Só o produto, juntando os modelos". Fonte: chat, ao pedir um dashboard dos tipos de produtos entregues. Agrupar os itens pelo produto, reunindo seus modelos, no mesmo período selecionado no relatório de Entregas. Não agrupar pela categoria nem pelo título livre da O.S. Preparado por Codex em relatorios-entregas.js e pcp-sync/index.ts; publicação pendente do dono.
 
 Publicação autorizada no chat em 11/11/2026: "pode publicar o total do período e o dash por produto". Publicado na v199 e conferido em produção, incluindo a correção da latência das consultas anuais. Registro em docs/entrega-produtos-periodo-2026-11-11.md.
+
+## D-023 · 23/12/2026 · Fluxo de cartões no piloto
+
+O dono pediu “o pcp ja pode puxar o serviço pra todos os setores” e “ter a contagem de dias que entrou no setor e ta em espera”. Fonte no chat do PCP, registro por codex. O PCP planeja o roteiro, define dependências e escreve as instruções. O posto decide Finalizado ou Retrabalho. Tempo no setor e espera são obtidos das passagens em fluxo.mjs. O cronômetro de setor não determina horas trabalhadas, pagamento ou classificação.
+
+## D-024 · 23/12/2026 · Identificação e escopo
+
+O dono pediu “e pro funcionario entrar e apenas o ID dele vinculado ao rh sem senha mesmo” e “pra ele ver so o que e condizente a ele”. Fonte no chat do PCP, registro por codex. Em fluxo-api.mjs e fluxo-pcp.js o posto já autorizado recebe o ID do RH. A gestão concede ou revoga o escopo. Aprovação de prancha fica na sessão pessoal autorizada. O acesso legado permanece separado.
+
+## D-025 · 23/12/2026 · Pranchas e programação
+
+O dono pediu “salvar mais de um jpg” e “falar pra qual setor aquele jpg e direcionado”. Fonte no chat do PCP, registro por codex. Múltiplas pranchas de Produção e Instalação, por etapa e revisão. Uma aprovação de alçada autorizada basta por destino. O carimbo de consulta preserva a arte original. O PCP prepara PDF, texto e anexos da visita. A confirmação e o envio pelo WhatsApp são humanos. Aplicado em pranchas.mjs, visitas.mjs e telas correspondentes.
+
+## D-026 · 23/12/2026 · Desenvolvimento isolado
+
+O dono autorizou “pode executar o prompt inteiro e desenvolver o sistema do pcp agora”. Fonte no chat do PCP, registro por codex. O plano de 23/12/2026 prevê parar antes da publicação. Entrega local sob controle de ativação. Permanecem as decisões existentes para baixas, estoque, comissão, classificação e fechamento de mês.
+
+## D-027 · 23/12/2026 · Publicação e início do piloto em dois setores
+
+O dono autorizou “pode subir o novo pcp e começar o piloto na impressão e acabamento”. Fonte no chat do PCP, registro por codex. Substitui a parada antes da publicação em D-026 somente para este escopo. Aplicado na v204 em Fluxo por setor, no posto dedicado e em pcp-sync. A gestão confirma os acessos, equipamentos e alçadas. A primeira O.S. e a liberação do roteiro dependem do PCP. O escopo e o período técnico de ativação estão em docs/2026-12-23-piloto-impressao.md.

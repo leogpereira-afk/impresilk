@@ -1595,6 +1595,28 @@ Deno.serve(async (req: Request) => {
   const ehMaquina = !!TOKEN && token === TOKEN;
   const ehVigia = !!SAUDE_TOKEN && token === SAUDE_TOKEN &&
     ["ping", "diag", "saude"].includes(acao);
+  // O piloto é isolado e opcional. O terminal tem credencial própria limitada.
+  if (acao === "fluxoPCP") {
+    if (ehMaquina || ehVigia || (!cracha && !body.terminal))
+      return resp({error:"Entre na sua conta do PCP ou em um posto autorizado."},403);
+    try {
+      const { atenderFluxo, escopoAutorizado } = await import("./fluxo-api.mjs");
+      const adesao = await sb.from("pcp_fluxo_adesao").select("chave,empresa,setores,ativo,inicio,fim")
+        .eq("chave","impressao-acabamento").eq("ativo",true).maybeSingle();
+      if (adesao.error) return resp({error:"Não foi possível validar a ativação do piloto."},503);
+      const escopo = escopoAutorizado(adesao.data, Date.now(), Deno.env.get("PCP_FLUXO_ATIVO"), Deno.env.get("PCP_FLUXO_EMPRESA"));
+      const result = await atenderFluxo(body, { sb, cracha, cfg:getCfg, ...escopo,
+        rh:()=>lerRegistrosRH("colaboradores","registro->idPessoa,registro->>nome,registro->>dataDesligamento,registro->>statusId,registro->idPessoaBloqueado,registro->>empresa,registro->idPessoaAnteriores")
+      });
+      if (result instanceof Blob) return new Response(result, {headers:{...CORS,"Content-Type":"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+      const saida = resp(result);
+      saida.headers.set("Cache-Control","no-store");
+      return saida;
+    } catch (err) {
+      const e=err as Error & {status?:number};
+      return resp({error:(!e.status && !(e instanceof RangeError) && e.constructor !== Error) ? "Falha ao conferir o piloto." : e.message, conflito:e.status===409}, e.status||400);
+    }
+  }
   if (!cracha && !ehMaquina && !ehVigia) return resp({ error: "Entre no sistema.", semSessao: true }, 401);
 
   // Assinatura valida nao basta: a conta pode ter sido desativada DEPOIS de o

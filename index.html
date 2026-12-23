@@ -11,12 +11,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Impresilk">
-  <link rel="stylesheet" href="styles.css?v=v203">
-  <link rel="stylesheet" href="performance-layout.css?v=v203">
-  <link rel="stylesheet" href="performance-dashboards.css?v=v203">
-<link rel="stylesheet" href="demandas.css?v=v203">
-  <link rel="stylesheet" href="silk-design.css?v=v203">
-  <link rel="stylesheet" href="rotas.css?v=v203">
+  <link rel="stylesheet" href="styles.css?v=v204">
+  <link rel="stylesheet" href="performance-layout.css?v=v204">
+  <link rel="stylesheet" href="performance-dashboards.css?v=v204">
+<link rel="stylesheet" href="demandas.css?v=v204">
+  <link rel="stylesheet" href="silk-design.css?v=v204">
+  <link rel="stylesheet" href="rotas.css?v=v204">
+  <link rel="stylesheet" href="fluxo-pcp.css?v=v204">
 </head>
 <body>
 
@@ -32,6 +33,7 @@
       </div>
 
       <div id="login-portas" class="hidden">
+        <button id="fx-posto" type="button" class="btn-ghost" hidden>Entrar no posto com ID do RH</button>
         <div id="login-google" class="login-google">
           <p id="login-google-rotulo" class="login-google-rotulo">Entrar com Google</p>
           <div id="login-google-botao"></div>
@@ -86,6 +88,7 @@
         <button class="btn-ghost btn-sm admin-only" id="btn-espelhos" title="Espelhos somente-leitura para instaladores e comercial">🪞 Espelhos</button>
         <button class="btn-ghost btn-sm edit-only" id="btn-import-pdf" title="Importar O.S a partir do PDF do ERP">📄 Importar PDF</button>
         <button class="btn-primary btn-sm edit-only" id="btn-nova-os">+ Nova O.S</button>
+        <button type="button" id="fx-gestao" class="btn-ghost btn-sm" hidden>Fluxo por setor</button>
         <button class="btn-ghost btn-sm" id="btn-equipe" title="Quem está na empresa hoje (fichas do RH)">👥 Equipe</button>
         <button class="btn-ghost btn-sm" id="btn-instrucoes" title="Como usar o sistema">❔ Instruções</button>
         <button class="btn-ghost btn-sm" id="btn-verificar" title="Conferir no servidor se as O.S foram salvas na nuvem">☁️ Verificar</button>
@@ -206,39 +209,42 @@
        importar O.S a partir do PDF do ERP. Passou a ser carregada na hora em
        que alguem clica em "Importar PDF" -- ver garantirPdfJs() no app.js. -->
 
-  <script src="config.js?v=v203"></script>
-  <script src="logo.js?v=v203"></script>
-  <script src="frases.js?v=v203"></script>
-  <script src="privacidade-valores.js?v=v203"></script>
-  <script src="store.js?v=v203"></script>
-  <script src="entrada-google.js?v=v203"></script>
-  <script src="auth.js?v=v203"></script>
-  <script src="operacao.js?v=v203"></script>
-  <script src="operacao-revisao.js?v=v203"></script>
-  <script src="divisao.js?v=v203"></script>
-  <script src="regras.js?v=v203"></script>
-  <script src="entrega-item.js?v=v203"></script>
-  <script src="conferencia-entrega.js?v=v203"></script>
-  <script src="diagnostico-itens.js?v=v203"></script>
-  <script src="alertas-sync.js?v=v203"></script>
-  <script src="relatorios-pcp.js?v=v203"></script>
-  <script src="app.js?v=v203"></script>
-  <script src="demandas.js?v=v203"></script>
-<script src="casa.js?v=v203"></script>
-  <script src="rotas.js?v=v203"></script>
-  <script src="rotas-sync.js?v=v203"></script>
-  <script src="rotas-ui.js?v=v203"></script>
-  <script src="relatorios-entregas.js?v=v203"></script>
-  <script src="comissao.js?v=v203"></script>
-  <script src="comissao-ui.js?v=v203"></script>
-  <script src="performance.js?v=v203"></script>
-  <script src="alocacao-ui.js?v=v203"></script>
-  <script src="perdas.js?v=v203"></script>
-  <script src="performance-dashboards.js?v=v203"></script>
-  <script src="conferencia-entrega-ui.js?v=v203"></script>
-  <script src="controle-entrega-ui.js?v=v203"></script>
-  <script src="lote.js?v=v203"></script>
-  <script src="entregas-os.js?v=v203"></script>
+  <script src="config.js?v=v204"></script>
+  <script src="logo.js?v=v204"></script>
+  <script src="frases.js?v=v204"></script>
+  <script src="privacidade-valores.js?v=v204"></script>
+  <script src="store.js?v=v204"></script>
+  <script src="entrada-google.js?v=v204"></script>
+  <script src="auth.js?v=v204"></script>
+  <script src="operacao.js?v=v204"></script>
+  <script src="operacao-revisao.js?v=v204"></script>
+  <script src="divisao.js?v=v204"></script>
+  <script src="regras.js?v=v204"></script>
+  <script src="entrega-item.js?v=v204"></script>
+  <script src="conferencia-entrega.js?v=v204"></script>
+  <script src="diagnostico-itens.js?v=v204"></script>
+  <script src="alertas-sync.js?v=v204"></script>
+  <script src="relatorios-pcp.js?v=v204"></script>
+  <script src="app.js?v=v204"></script>
+  <script src="demandas.js?v=v204"></script>
+<script src="casa.js?v=v204"></script>
+  <script src="rotas.js?v=v204"></script>
+  <script src="rotas-sync.js?v=v204"></script>
+  <script src="rotas-ui.js?v=v204"></script>
+  <script src="fluxo-pranchas.js?v=v204"></script>
+  <script src="fluxo-visitas.js?v=v204"></script>
+  <script src="fluxo-pcp.js?v=v204"></script>
+  <script src="relatorios-entregas.js?v=v204"></script>
+  <script src="comissao.js?v=v204"></script>
+  <script src="comissao-ui.js?v=v204"></script>
+  <script src="performance.js?v=v204"></script>
+  <script src="alocacao-ui.js?v=v204"></script>
+  <script src="perdas.js?v=v204"></script>
+  <script src="performance-dashboards.js?v=v204"></script>
+  <script src="conferencia-entrega-ui.js?v=v204"></script>
+  <script src="controle-entrega-ui.js?v=v204"></script>
+  <script src="lote.js?v=v204"></script>
+  <script src="entregas-os.js?v=v204"></script>
   <script>
   /* Service worker + AVISO DE VERSÃO NOVA.
      O sw.js faz skipWaiting/claim, então a versão nova assume assim que o
