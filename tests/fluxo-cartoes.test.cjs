@@ -74,3 +74,108 @@ test('Patrimônio separa as quatro máquinas de corte e as duas plotters sem dup
  A.deepEqual(maquinasPiloto(ativos,vinculos).map(m=>m.uso),['recorte','recorte','corte','corte','corte','corte']);
  A.equal(maquinasPiloto(ativos,vinculos.concat(vinculos)).length,0);
 });
+
+const {maquinasPiloto}=require('../supabase/functions/pcp-sync/fluxo-api.mjs');
+const brindes=['Metalique Laser Fiber','Baysoon BN-300 UV DTF'].map((nome,i)=>({id:'brinde-'+i,nome,tipo:'maquina'}));
+const patrimonios=brindes.map(m=>({origem:m.id,setor:'DTF',situacao:'uso'}));
+
+test('Brindes exige ativo e patrimônio únicos em uso no DTF para cada modelo',()=>{
+ const cadastro=maquinasPiloto(brindes,patrimonios);
+ A.deepEqual(cadastro,brindes.map(m=>({...m,uso:'brindes'})));
+ for(const setor of ['COR','IMP'])A.deepEqual(maquinasPiloto(brindes,patrimonios.map(p=>({...p,setor}))),[]);
+ for(const delta of [{situacao:'manutencao'},{origem:'outro'}])
+  A.deepEqual(maquinasPiloto(brindes,patrimonios.map(p=>({...p,...delta}))),[]);
+ A.deepEqual(maquinasPiloto([...brindes,brindes[0]],patrimonios),[cadastro[1]]);
+ A.deepEqual(maquinasPiloto(brindes,[...patrimonios,patrimonios[1]]),[cadastro[0]]);
+});
+
+test('Somente a gestão vincula as máquinas de Brindes e só no respectivo setor',()=>{
+ let s=producao();
+ s.maquinas.push(...maquinasPiloto(brindes,patrimonios).map(m=>({...m,setores:[],disponivel:false})));
+ for(const {id} of brindes){
+  const c={tipo:'recurso',classe:'maquina',id,setores:['uv'],disponivel:true};
+  for(const setores of [['impressao'],['router'],['uv','router']])A.throws(()=>fazer(s,{...c,setores},gerente),/Patrimônio/);
+  for(const outro of ['m1','m5'])A.throws(()=>fazer(s,{...c,id:outro},gerente),/Patrimônio/);
+  A.throws(()=>fazer(s,c,pcp),{status:403});
+  s=fazer(s,c,gerente);
+  A.deepEqual(s.recursos.find(m=>m.id===id).setores,['uv']);
+ }
+ A.equal(s.recursos.length,2);A.equal(s.setores.length,2);
+});
+
+test('As filas de DTF UV e Metalique Fibra preservam o cartão sem abrir execução ao posto',()=>{
+ const s=producao();
+ s.maquinas.push(...maquinasPiloto(brindes,patrimonios).map(m=>({...m,setores:['uv'],disponivel:true})));
+ A.throws(()=>fazer(s,{...fila,destino:brindes[0].id}));
+ const corte=fazer(s,{...mov,destino:'router'});
+ A.throws(()=>fazer(corte,{...fila,origem:'router',anterior:'',destino:brindes[1].id}));
+ const r=fazer(s,{...mov,destino:'uv'});
+ const c={...fila,origem:'uv',anterior:'',destino:brindes[0].id};
+ for(const delta of [{destino:'m1'},{destino:'m5'},{compatibilidade:false}])A.throws(()=>fazer(r,{...c,...delta}));
+ A.throws(()=>fazer(r,c,'000003'),{status:403});
+ const a=fazer(r,c,pcp,hora);
+ const b=fazer(a,{...c,anterior:c.destino,destino:brindes[1].id},gerente,2*hora);
+ for(const [i,estado] of [a,b].entries()){
+  const t=estado.tarefas[0];
+  A.equal(t.maquinaId,brindes[i].id);A.equal(t.pessoaId,'');A.equal(t.estado,'espera');
+  A.equal(estado.tarefas.filter(x=>x.id===t.id).length,1);
+  A.equal(estado.historico.at(-1).para,brindes[i].nome);
+  A.equal(visao(estado,ctx(estado,'000003')).s.tarefas.length,0);
+  A.throws(()=>fazer(estado,{tipo:'finalizar',id:t.id,osId:t.osId},'000003'),{status:403});
+ }
+ A.equal(b.tarefas[0].passagens.length,a.tarefas[0].passagens.length);
+ A.equal(b.historico.at(-1).de,brindes[0].nome);
+});
+
+test('O posto enxerga apenas o nome dos setores de destino fora do piloto',()=>{
+ const s=producao();
+ s.tarefas[1].setorId='router';
+ s.tarefas.push({...s.tarefas[1],id:'c',setorId:'uv',nome:'Personalizar internamente',instrucao:'Nota privada',maquinaId:'m5'});
+ const v=visao(s,ctx(s,'000003')).s;
+ A.deepEqual(v.tarefas.map(t=>t.id),['a']);
+ A.deepEqual(v.tarefas[0].destino,['Corte','Brindes']);
+ A.deepEqual(v.maquinas.map(m=>m.id),['m1']);
+ A.doesNotMatch(JSON.stringify(v),/Inspecionar|Personalizar internamente|Nota privada|Máquina m5/);
+ A.deepEqual(visao(s,ctx(s,gerente)).s.tarefas[0].destino,['Inspecionar','Personalizar internamente']);
+});
+
+test('Conclusão exige a O.S. correta e só libera a sucessora uma vez, mesmo com reenvio',()=>{
+ const s=producao(),c={tipo:'finalizar',id:'a',osId:'os',evento:crypto.randomUUID(),versaoFluxo:s.versao};
+ A.throws(()=>fazer(s,{...c,osId:'outra'},'000003'),{status:409});
+ A.equal(s.tarefas[1].estado,'prevista');A.equal(s.historico.length,0);
+ const r=fazer(s,c,'000003',hora);
+ A.deepEqual(fazer(r,c,'000003',2*hora),r);
+ A.throws(()=>fazer(r,{...c,evento:crypto.randomUUID(),versaoFluxo:r.versao},'000003'));
+ A.equal(r.tarefas[0].estado,'concluida');A.equal(r.tarefas[0].por,'000003');
+ A.equal(r.tarefas[1].estado,'fila');A.equal(r.tarefas[1].passagens.length,1);
+ A.equal(r.tarefas[1].passagens[0].entrada,inicio+hora);A.equal(r.historico.length,1);
+});
+
+test('Quadro do posto oferece botão e arraste só para o destino e a permissão da etapa',()=>{
+ const src=require('node:fs').readFileSync(require.resolve('../fluxo-pcp.js'),'utf8');
+ const document={body:{hasAttribute:()=>false},getElementById:()=>null,readyState:'loading',addEventListener(){}};
+ const env={window:{},location:{protocol:'https:',hostname:'teste.invalid'},document,setInterval(){}};
+ require('node:vm').runInNewContext(src.replace(/\}\)\(\);\s*$/, `
+  globalThis.quadro=(vista)=>{Object.assign(ui,vista);return quadroPosto(ui.s)};
+  globalThis.soltar=(id,avanco)=>{
+   arrastando=id;versaoArraste=ui.s.versao;
+   return !!alvoArraste({target:{closest:()=>({dataset:{avanco}})}});
+  };
+ })();`),env);
+ const s=producao(),vista=visao(s,ctx(s,'000003')),t=vista.s.tarefas[0];
+ const html=env.quadro(vista);
+ A.match(html,/draggable="true"/);A.match(html,/data-fx="finalizar" data-key="a"/);
+ A.match(html,/data-avanco="Conferência · Acabamento"/);
+ A.equal(env.soltar('a','Conferência · Acabamento'),true);
+ A.equal(env.soltar('a','Finalizado'),false);
+ t.refazer=1;
+ A.match(env.quadro(vista),/data-avanco="Reinspeção"/);
+ t.refazer=0;t.destino=[];
+ A.match(env.quadro(vista),/data-avanco="Finalizado"/);
+ for(const estado of ['espera','retrabalho','fila']){
+  t.estado=estado;
+  if(estado==='fila')vista.ctx.executar=[];
+  A.doesNotMatch(env.quadro(vista),/draggable="true"|data-fx="finalizar"|data-avanco=/);
+  A.equal(env.soltar('a','Finalizado'),false);
+ }
+});
