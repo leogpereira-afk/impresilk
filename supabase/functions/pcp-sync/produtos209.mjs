@@ -103,7 +103,7 @@ export function registrarReferencia(s,o,c){
  if(c.catalogoId!==undefined)exigir(ficha&&ficha.id===c.catalogoId&&c.catalogoVersao===(s.estrutura?.ativa?.versao||0),'O produto ou o roteiro mudou. Abra o item novamente.',409);
  if(!ficha)return;
  if(c.tipo==='os.caminho'&&ficha.roteiro.some(t=>normal(t).includes('impressao ou recorte')))
-  exigir(c.passos.some(k=>k==='impressao'||k==='recorte'),'Escolha a produção do vinil antes de gravar.');
+  exigir(c.passos.some(k=>k==='impressao'||['recorte','cartela','contorno','meio-corte','corte-total'].includes(k)),'Escolha a produção do vinil antes de gravar.');
  const linha=o.caminhos.find(t=>t.itemId===item.id);
  const usadas=new Set(o.caminhos.map(x=>x.ficha209?.linha));
  const origem=manual?item.contexto?.alternativas?.find(x=>par(x)===par(ficha)&&!usadas.has(x.linha)):null;

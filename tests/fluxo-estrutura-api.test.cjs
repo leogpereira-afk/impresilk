@@ -172,3 +172,52 @@ test('O atalho do mapa publica só a estrutura ativa, sem ordens, IDs de pessoas
  A.equal(v.mapa.find(k=>k.id==='impressao').nome,'Impressão de ensaio');
  for(const x of v.mapa)A.ok(Object.keys(x).every(k=>['id','nome','area','tipo','descricao','cor','icone','apelido'].includes(k)));
 });
+
+const {ordensMubi210}=require('../supabase/functions/pcp-sync/fluxo-api.mjs');
+const instante=Date.parse('2026-01-02T10:00:00Z');
+const simulada=(id,extra={})=>({id,empresaNome:'Impresilk C. V. Ltda',numero:'EX',data:'2025-09-18',tipo:'Normal',cliente:'Estúdio teste',cancelada:false,itens:[{produto:'Filme',modelo:'Branco'}],...extra});
+const espelho=valor=>ordensMubi210({atualizado_em:new Date(instante).toISOString(),valor},instante);
+test('Carteira • inclui registros antigos com o mesmo número, filtrando por empresa',()=>{
+ const a=espelho([simulada(1),simulada(2),simulada(3,{empresaNome:'Externa'})]);
+ A.deepEqual(a.map(o=>o.erpId),['1','2']);A.deepEqual(a[0].produtos,['Filme · Branco']);
+});
+test('Carteira • só dados de identificação e produto são projetados',()=>{
+ const [o]=espelho([simulada(1,{valor:100,cnpj:'reservado',vendedor:'reservado',itens:[{produto:'contato: reservado',modelo:'senha',valorUnit:90}]})]);
+ A.deepEqual(Object.keys(o).sort(),['cancelada','cliente','data','erpId','numero','produtos','tipo']);
+ A.deepEqual(o.produtos,[]);A.doesNotMatch(JSON.stringify(o),/reservado/);
+});
+test('Carteira • não trunca na primeira página nem unifica por número',()=>{
+ const lista=espelho(Array.from({length:6100},(_,i)=>simulada(i)));
+ A.equal(lista.length,6100);A.equal(lista.at(-1).erpId,'6099');
+});
+test('Carteira • IDs duplicados não são associados à primeira ficha',()=>A.throws(()=>espelho([simulada(2),simulada('2')]),status(409)));
+test('Carteira • uma origem ausente ou trocada evita juntar duas leituras',()=>{
+ A.throws(()=>ordensMubi210(null,0),status(409));
+ A.throws(()=>ordensMubi210({valor:[],atualizado_em:new Date(instante).toISOString()},instante+1),status(409));
+});
+function consulta210(opts={}){
+ const c=cenario(opts),{dep}=c,old=dep.sb.from,em=new Date(instante).toISOString();
+ const rpc=dep.sb.rpc;
+ dep.sb.rpc=async k=>k==='pcp_fluxo_candidatas209'?{data:{em,ordens:[copia(origem)]}}:rpc(k);
+ dep.sb.from=k=>{
+  if(k!=='painel_cache')return old(k);
+  const q={select:()=>q,eq:(chave,valor)=>{A.equal(chave,'chave');A.equal(valor,'ordens');return q},
+   maybeSingle:async()=>({data:{valor:[simulada(1)],atualizado_em:em}})};
+  return q;
+ };
+ dep.produtos209=true;
+ c.b={op:'carteira210',versao:7,em:instante};return c;
+}
+test('Carteira • a leitura pessoal da carteira não grava dado ou entrega',async()=>{
+ const c=consulta210(),r=await c.rodar(c.b);
+ A.equal(r.ordens.length,1);A.equal(c.dados.gravacoes,0);A.deepEqual(c.dados.original,c.dados.row.estado);
+});
+test('Carteira • revisão divergente e horário divergente são recusados',async()=>{
+ const c=consulta210();for(const ch of [{versao:6},{em:instante+1}])await A.rejects(c.rodar({...c.b,...ch}),status(409));
+});
+test('Carteira • um crachá revogado não ganha consulta',async()=>{
+ const c=consulta210({revogado:true});await A.rejects(c.rodar(c.b));A.equal(c.dados.gravacoes,0);
+});
+test('Carteira • chamada fora da versão do catálogo é recusada',async()=>{
+ const c=consulta210();await A.rejects(c.rodar(c.b,{produtos209:false}),status(403));
+});

@@ -1,5 +1,6 @@
 import {projetarProdutos,registrarReferencia} from './produtos209.mjs';
-import {catalogo,rascunho,alterarEstrutura,impacto} from './estrutura.mjs';
+import {area210,compativel210,grupoMaquina210} from './oficina210.mjs';
+import {passosOficina,organizacao210,catalogo,rascunho,alterarEstrutura,impacto} from './estrutura.mjs';
 // Motor transacional da oficina. Datas em milissegundos vindas do servidor.
 import {alterarPranchas,visiveis,liberada} from './pranchas.mjs';
 import {alterarVisitas,visitaFechada} from './visitas.mjs';
@@ -229,7 +230,8 @@ function validarPosicoes(t,c){
 }
 function reprovar(s,t,c,ctx){
  exigir(!t.retrabalho&&t.estado==='fila','A tarefa não está disponível.');
- t.retrabalho={em:ctx.agora,por:ctx.id,causa:'A apurar',qtd:n(c.qtd??t.qtd,1,t.qtd),posicao:texto(c.posicao,50)};
+ if(c.motivo!==undefined)exigir(["Medida","Impressão","Corte","Criação","Material","Montagem","Instalação","Qualidade","Alteração do cliente","Dano","Outro"].includes(c.motivo),'Escolha um dos motivos de retrabalho.');
+ t.retrabalho={em:ctx.agora,por:ctx.id,...(c.motivo?{motivo:c.motivo}:{}),causa:'A apurar',qtd:n(c.qtd??t.qtd,1,t.qtd),posicao:texto(c.posicao,50)};
  t.bloqueio='PCP deve avaliar a ocorrência';
 }
 
@@ -309,37 +311,6 @@ const paralelosOficina=[
   depende:[[],[0],[],[2],[],[4],[5],[],[],[6,7,8],[9],[1,3,10]],
   componentes:['Estrutura','Estrutura','Revestimento','Revestimento','Corpo','Corpo','Corpo','Face','Fundo','Letra','Letra','Conjunto']}
 ];
-const passosOficina=[
- ['impressao','Impressão','Imprimir','impressao','impressao'],
- ['recorte','Recorte digital','Recortar na plotter','impressao','recorte'],
- ['router','Corte','Cortar ou usinar','router','corte'],
- ['uv','Brindes','Personalizar brindes','uv','brindes'],
- ['acabamento','Acabamento','Dar acabamento'],
- ['serralheria','Serralheria','Preparar estrutura'],
- ['pintura','Pintura','Pintar e secar'],
- ['letras','Montagem interna','Montar internamente'],
- ['soldagem','Soldagem de letras','Soldar letras','letras'],
- ['montar-letras','Montagem de letras','Montar letras','letras'],
- ['acrilico','Acrílicos','Preparar acrílicos','router','corte'],
- ['portas','Portas','Montar portas'],
- ['externo','Acabamento externo','Executar acabamento externo'],
- ['acm','Fabricação de ACM','Dobrar e preparar ACM'],
- ['acrilicos','Peças de acrílico','Fabricar peças de acrílico'],
- ['corpo','Corpo de letra','Dobrar e soldar corpo'],
- ['montagem-letras','Unir corpo, face e fundo','Montar letras por posição'],
- ['eletrica','Elétrica e testes','Integrar iluminação e testar'],
- ['medicao','Medição','Validar medidas em campo'],
- ['arte','Projeto e arte','Preparar projeto e arquivos','projetos'],
- ['estoque','Almoxarifado','Conferir e separar material','suprimentos'],
- ['compras','Compras','Providenciar material faltante'],
- ['terceiro','Terceirização','Acompanhar serviço externo'],
- ['recebimento','Recebimento','Conferir o recebimento'],
- ['amostra','Amostra do brinde','Validar amostra','uv'],
- ['kit','Montar kits','Montar e identificar kits','uv']
-].map(([id,nome,operacao,setorId=id,uso=''])=>({id,nome,operacao,setorId,uso}));
-for(const op of passosOficina){
- if(['compras','recebimento','estoque','medicao','arte','amostra','terceiro'].includes(op.id))op.preparacao=true;
-}
 const saidasOficina=[
  {id:'pronto',nome:'Pronto no setor',fim:[]},
  {id:'entrega',nome:'Entrega sem instalação',fim:[['expedicao','Embalar e conferir expedição'],['entrega','Confirmar entrega ao cliente']]},
@@ -389,6 +360,7 @@ function maquinaDoPlano(s,t,id){
  exigir(!problema,problema);
  const candidatas=maquinasPlanejaveis(s).filter(m=>m.id===id&&(!m.prevista||m.setorPrevisto===t.setorId));
  const m=candidatas[0];
+ if(m)exigir(compativel210(t.operacao209,m),'A operação de cartela pede Nina Cut. Para outra máquina escolha o tipo de recorte adequado.');
  exigir(candidatas.length===1&&m.uso&&m.uso===usoDaEtapa(t)&&(!m.largura||!t.largura||m.largura>=t.largura),'Confira a máquina, o setor, o tipo de operação e a largura.');
  return m;
 }
@@ -414,7 +386,7 @@ function detalhesDoPlano(s,c,lista){
   exigir(d&&d.passo===c.passos[i]&&typeof d==='object'&&!Array.isArray(d),'A sequência mudou. Confira os dados da etapa.');
   if(d.maquina!==undefined){
    exigir(t.recurso&&t.usoRecurso,'Esta etapa não utiliza máquina.');
-   t.maquinaPlanejadaId=maquinaDoPlano(s,t,d.maquina).id;
+   t.maquinaPlanejadaId=maquinaDoPlano(s,{...t,operacao209:d.passo},d.maquina).id;
   }
   if(d.pintura!==undefined){
    exigir(d.passo==='pintura','Informe a tinta somente na etapa de pintura.');
@@ -679,7 +651,7 @@ function operacao(s,c,ctx,distribuicao=false){
   const p=c.pessoaId&&pessoa(s,c.pessoaId);
   const m=c.maquinaId&&obter(s.maquinas,c.maquinaId);
   if(m&&s.piloto)exigir(!t.conferencia,'A conferência precisa de uma pessoa, sem máquina.');
-  if(m&&s.piloto)exigir(m.uso===usoDaEtapa(t)&&m.uso===(t.usoRecurso||'impressao'),'Confira a operação. Impressão e recorte exigem máquinas diferentes.');
+  if(m&&s.piloto)exigir(compativel210(t.operacao209,m)&&m.uso===usoDaEtapa(t)&&m.uso===(t.usoRecurso||'impressao'),'Confira a operação. Impressão e recorte exigem máquinas diferentes.');
   if(m){const erro=bloqueioCfg(s,t,m.id,true);exigir(!erro,erro)}
   if(m)exigir(m.disponivel&&m.setores.includes(t.setorId)&&(!m.largura||!t.largura||m.largura>=t.largura)&&c.compatibilidade===true,'Confirme máquina, material e perfil.');
   if(s.piloto&&p&&m)exigir(podeOperar(s,t,m.id,p.id,ctx.agora),'Confira a permissão do operador para esta máquina.');
@@ -709,7 +681,7 @@ function operacao(s,c,ctx,distribuicao=false){
   t.refazer=t.retrabalho.qtd;t.pendente=true;t.retrabalho=null;t.bloqueio='';
   t.passagens.push({entrada:ctx.agora,bloqueios:[]});break;
  }
- case 'reconferir':exigir(t.pendente&&t.corrigido&&ctx.id!==t.corrigido.por,'É necessária outra pessoa para reconferir a correção.');t.pendente=false;t.por=t.corrigido.por;t.reinspecao={por:ctx.id,em:ctx.agora};t.corrigido=null;t.bloqueio='';t.refazer=0;
+ case 'reconferir':exigir(!o.bloqueada,'Origem ou identidade em revisão.',409);exigir(t.pendente&&t.corrigido&&ctx.id!==t.corrigido.por,'É necessária outra pessoa para reconferir a correção.');t.pendente=false;t.por=t.corrigido.por;t.reinspecao={por:ctx.id,em:ctx.agora};t.corrigido=null;t.bloqueio='';t.refazer=0;
   t.estado='concluida';t.fim=ctx.agora;t.passagens.at(-1).saida=ctx.agora;
   for(const b of t.passagens.at(-1).bloqueios)if(!b.ate)b.ate=ctx.agora;
   break;
@@ -810,7 +782,7 @@ const compras208=(()=>{
  const estado=(s,g,l)=>{
   if(l.separada===l.necessaria)return 'Separado';
   const o=s.os.find(z=>z.id===l.osId),t=s.tarefas.find(z=>z.id===l.tarefaId);
-  if(!o||o.empresa!==s.empresa||o.encerrada||o.bloqueada||!t||t.osId!==o.id||t.itemId!==l.itemId||final(t)||t.setorId!==l.setorId||t.revisar||l.rev!==String(o.revisao??''))return 'Rever vínculo';
+  if(!o||o.empresa!==s.empresa||o.encerrada||o.cancelada||o.bloqueada||!t||t.osId!==o.id||t.itemId!==l.itemId||final(t)||t.setorId!==l.setorId||t.revisar||l.rev!==String(o.revisao??''))return 'Rever vínculo';
   if(l.reservada===l.necessaria)return 'Separar';
   return g.etapa||'Cotar';
  };
@@ -835,11 +807,11 @@ const compras208=(()=>{
   let g;
   if(operacao==='incluir'){
    const o=obter(s.os,c.osId),t=obter(s.tarefas,c.tarefaId);
-   exigir(!o.bloqueada&&!o.encerrada&&o.empresa===s.empresa&&t.osId===o.id&&o.itens.some(i=>i.id===t.itemId)&&!final(t)&&!t.revisar,'Verifique a etapa e a O.S.');
+   exigir(!o.bloqueada&&!o.encerrada&&!o.cancelada&&o.empresa===s.empresa&&t.osId===o.id&&o.itens.some(i=>i.id===t.itemId)&&!final(t)&&!t.revisar,'Verifique a etapa e a O.S.');
    const material=textoCurto(c.material),unidade=c.unidade;
    exigir(['un','m','m²','kg','L','serviço'].includes(unidade),'Confira a unidade.');
    const grupos=s.compras208??=[];
-   g=grupos.find(x=>x.material.toLocaleLowerCase('pt-BR')===material.toLocaleLowerCase('pt-BR')&&x.unidade===unidade&&(unidade!=='serviço'||x.linhas[0].osId===o.id));
+   g=grupos.find(x=>x.material.toLocaleLowerCase('pt-BR')===material.toLocaleLowerCase('pt-BR')&&x.unidade===unidade&&(unidade!=='serviço'||x.linhas[0]?.osId===o.id));
    if(!g){
     exigir(grupos.length<500,'Limite de materiais no plano.');
     g={id:crypto.randomUUID(),material,unidade,linhas:[],historico:[],saldo:0,recebido:0,recusado:0,transito:0,etapa:''};grupos.push(g);
@@ -859,6 +831,19 @@ const compras208=(()=>{
    const l=obter(g.linhas,c.linha);
    exigir(!g.etapa&&!l.separada&&!g.recebido,'Há recebimento, separação ou negociação. Preserve o histórico.');
    g.linhas=g.linhas.filter(x=>x!==l);log.osId=l.osId;log.tarefaId=l.tarefaId;alocar(g);
+  }else if(operacao==='verificar'||operacao==='liberar'){
+   const l=obter(g.linhas,c.linha),o=obter(s.os,l.osId),t=obter(s.tarefas,l.tarefaId);
+   exigir(o.empresa===s.empresa&&!o.encerrada&&!o.cancelada&&!o.bloqueada&&!t.revisar&&!final(t)&&
+    t.osId===o.id&&t.itemId===l.itemId&&t.setorId===l.setorId&&l.rev===String(o.revisao??''),'Reveja a etapa e a O.S. antes de confirmar.');
+   if(operacao==='verificar'){
+    exigir(!l.verificando210&&g.unidade!=='serviço'&&!g.etapa&&!g.saldo&&!g.recebido&&!g.recusado&&l.reservada<l.necessaria&&
+     !g.historico.some(x=>x.operacao==='saldo'),'Estoque em conferência ou já registrado no plano.');
+    l.verificando210={por,em};
+   }else{
+    exigir(!l.liberado210&&l.necessaria>0&&l.separada===l.necessaria&&l.reservada===l.necessaria,'Confirme a separação integral antes de liberar no plano.');
+    l.liberado210={por,em};
+   }
+   Object.assign(log,{osId:l.osId,tarefaId:l.tarefaId,linha:l.id});
   }else if(operacao==='saldo'){
    exigir(g.unidade!=='serviço'&&!g.etapa,'Não é possível alterar este estoque durante a negociação.');
    const qtd=medida(num(c.qtd));exigir(qtd+g.recebido>=r.reservado,'O valor informado não cobre as reservas existentes.');
@@ -1108,7 +1093,7 @@ const agenda208=(()=>{
   const recursos=(itens,tipo,n)=>lista(itens).length?itens.filter(x=>x.ativo!==false&&!x.manutencao&&x.disponivel!==false)
    .map(x=>({id:x.id,nome:x.nome,pessoas:lista(x.pessoas),lugares:x.lugares})):
    Array.from({length:n},(_,i)=>({id:'cenario-'+tipo+'-'+(i+1),nome:tipo+' '+(i+1)+' · simulação',simulado:true}));
-  return {equipes:Array.isArray(s.equipesPlano208)?recursos(s.equipesPlano208,'Equipe',0):recursos(s.equipes,'Equipe',6),veiculos:recursos(s.veiculos,'Veículo',6),ferramentas:recursos(s.ferramentas,'Kit',6)};
+  return {equipes:Array.isArray(s.equipesPlano208)?recursos(s.equipesPlano208,'Equipe',0):recursos(s.equipes,'Equipe',6),veiculos:Array.isArray(s.frotaPlano210)?recursos(s.frotaPlano210,'Veículo',0):recursos(s.veiculos,'Veículo',6),ferramentas:recursos(s.ferramentas,'Kit',6)};
  }
  function janela(v){
   const {data,inicio,fim}=v;
@@ -1116,7 +1101,7 @@ const agenda208=(()=>{
   ok(typeof data==='string'&&/^20\d\d-\d\d-\d\d$/.test(data)&&Number.isFinite(Date.parse(data))&&new Date(data).toISOString().slice(0,10)===data&&hora(inicio)&&hora(fim)&&inicio<fim,'Revise a data e a janela da visita em Brasília.');
   const minutos=h=>Date.parse(data+'T'+h+':00-03:00')/60000;
   const margem=numero(v.deslocamento??0,0,1440);
-  const recursos=[v.equipeId&&'equipe:'+v.equipeId,v.veiculoId&&'veículo:'+v.veiculoId,
+  const recursos=[v.equipeId&&'equipe:'+v.equipeId,v.apoioId&&'equipe:'+v.apoioId,v.veiculoId&&'veículo:'+v.veiculoId,
    ...lista(v.pessoas).map(k=>'pessoa:'+k),...lista(v.ferramentaIds).map(k=>'ferramenta:'+k)].filter(Boolean);
   return {inicio:minutos(inicio)-margem,fim:minutos(fim)+margem,recursos:[...new Set(recursos)]};
  }
@@ -1144,21 +1129,25 @@ const agenda208=(()=>{
   const cat=catalogo(s);
   const ferramentas=v.ferramentaIds.map(k=>buscar(cat.ferramentas,k,'Ferramenta indisponível.'));
   if(v.destino==='retirada'){
-   ok(!v.equipeId&&!v.veiculoId&&!v.pessoas.length&&!v.ferramentaIds.length&&!v.deslocamento,'A retirada não reserva recursos externos.');
+   ok(!v.equipeId&&!v.apoioId&&!v.veiculoId&&!v.pessoas.length&&!v.ferramentaIds.length&&!v.deslocamento,'A retirada não reserva recursos externos.');
    return {equipe:'Retirada no balcão',pessoas:[],veiculo:'Sem veículo',ferramentas:[]};
   }
   const eq=buscar(cat.equipes,v.equipeId,'Selecione uma equipe disponível.');
+  const apoio=v.apoioId?buscar(cat.equipes,v.apoioId,'Equipe de apoio indisponível.'):null;
+  if(apoio)ok(v.destino==='instalacao'&&v.equipeId!==v.apoioId&&!apoio.simulado&&!eq.simulado,'Selecione equipes diferentes do cadastro para a instalação.');
   const carro=buscar(cat.veiculos,v.veiculoId,'Selecione um veículo disponível.');
   const pessoas=v.pessoas.map(id=>{
    const p=buscar(s.pessoas,id,'Pessoa indisponível no RH.');
    ok(p.ativo===true&&!p.desligado&&!p.idBloqueado&&!p.idRepetido&&!p.ausente&&!p.ferias&&p.disponivel!==false,'Revise a disponibilidade da equipe.');
-   ok(eq.simulado||eq.pessoas.includes(id),'Participante fora da equipe selecionada.');
-   return {id,nome:p.nome};
+   const equipeId=eq.simulado||eq.pessoas.includes(id)?eq.id:apoio?.pessoas.includes(id)?apoio.id:'';
+   ok(equipeId,'Participante fora da equipe selecionada.');
+   return {id,nome:p.nome,equipeId};
   });
   ok(pessoas.length&&v.pessoas.includes(v.liderId)&&v.pessoas.includes(v.motoristaId),'Inclua responsável e condutor entre os participantes.');
+  if(apoio)ok(pessoas.some(p=>p.equipeId===apoio.id)&&pessoas.some(p=>p.id===v.liderId&&p.equipeId===eq.id),'Inclua um membro exclusivo da equipe de apoio e um líder da equipe principal.');
   ok(carro.simulado||Number(carro.lugares)>=pessoas.length,'Lotação insuficiente ou pendente no veículo.');
   ok(v.destino!=='instalacao'||ferramentas.length,'Reserve ao menos um kit para a instalação.');
-  return {equipe:eq.nome,veiculo:carro.nome,pessoas,ferramentas:ferramentas.map(f=>f.nome),
+  return {equipe:eq.nome,...(apoio?{apoio:apoio.nome}:{}),veiculo:carro.nome,pessoas,ferramentas:ferramentas.map(f=>f.nome),
    lider:pessoas.find(p=>p.id===v.liderId).nome,condutor:pessoas.find(p=>p.id===v.motoristaId).nome};
  }
  const comprometida=v=>v.cancelada?0:!v.retorno&&v.destino!=='retirada'?v.qtd:v.conferencia?.qtd??v.atendimento?.qtd??v.qtd;
@@ -1227,7 +1216,7 @@ const agenda208=(()=>{
    const v={id:crypto.randomUUID(),osId:o.id,itemId,revisao:1,simulacao:true,criada:marca,destino:l.destino,assistencia:c.assistencia||'',
     nome:l.nome,qtd:numero(c.qtd,1,max),total:l.qtd,local:texto(c.local),acesso:texto(c.acesso),data:c.data,inicio:c.inicio,fim:c.fim,
     deslocamento:numero(c.deslocamento??0,0,1440),equipeId:c.equipeId||'',veiculoId:c.veiculoId||'',pessoas:unicos(c.pessoas||[]),
-    liderId:c.liderId||'',motoristaId:c.motoristaId||'',ferramentaIds:unicos(c.ferramentaIds||[]),kit:l.kit,servicos:l.servicos,separados:[]};
+    apoioId:c.apoioId||'',liderId:c.liderId||'',motoristaId:c.motoristaId||'',ferramentaIds:unicos(c.ferramentaIds||[]),kit:l.kit,servicos:l.servicos,separados:[]};
    ok(v.local,'Informe o local previsto.');
    if(v.destino==='retirada'){v.liderId='';v.motoristaId=''}
    ok(v.kit.length<=60,'Revise a composição do kit de saída.');
@@ -1249,7 +1238,7 @@ const agenda208=(()=>{
     ok(ver.liberar,'Complete a lista de expedição simulada.');
     ok(v.assistencia||l.kitLivre==null||l.kitLivre>=v.qtd,'Conclua a separação das posições no painel de kits antes de expedir.');
     reservar(s,v);const atual=escala(s,v);
-    ok(['equipe','veiculo','lider','condutor'].every(k=>v.escala[k]===atual[k])&&v.escala.pessoas.every((p,i)=>p.id===atual.pessoas[i].id&&p.nome===atual.pessoas[i].nome)&&v.escala.ferramentas.every((f,i)=>f===atual.ferramentas[i]),'A composição prevista mudou. Refaça o planejamento.',409);
+    ok(['equipe','apoio','veiculo','lider','condutor'].every(k=>v.escala[k]===atual[k])&&v.escala.pessoas.every((p,i)=>p.id===atual.pessoas[i].id&&p.nome===atual.pessoas[i].nome&&(!p.equipeId||p.equipeId===atual.pessoas[i].equipeId))&&v.escala.ferramentas.every((f,i)=>f===atual.ferramentas[i]),'A composição prevista mudou. Refaça o planejamento.',409);
     v.partida=marca;
    }
   }else if(c.tipo==='saida.atender'){
@@ -1342,6 +1331,13 @@ function exibirEstrutura(s,ctx,vista,ampla){
   }
  }
  if(ampla){
+  vista.oficina210=organizacao210(cat);
+  const porId=new Map(vista.oficina210.map(k=>[k.id,k]));
+  for(const t of vista.tarefas){
+   const setor=area210(t);
+   t.area210=porId.has(setor)?setor:t.setorId;
+  }
+  vista.filas209=(vista.filas209||vista.maquinas).map(m=>({...m,grupo210:grupoMaquina210(m)}));
   vista.modelos209=cat.processos.filter(p=>p.ativo!==false);
   vista.revisao209=s.estrutura?.ativa?.versao||0;
   if(ctx.gestao){

@@ -828,3 +828,80 @@ dialog.fx.fx-catalogo [data-corpo-mapa]{margin-top:20px}
  .fx .cp209-header{padding:14px}
  .fx .cp209-header h2{font-size:19px}
 }
+/* V210. Compras e Almoxarifado, somente planejamento. */
+.fx .cp210-board{display:grid;grid-auto-flow:column;grid-auto-columns:clamp(205px,22vw,280px);gap:12px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding:3px 3px 12px;scrollbar-color:var(--fx-sub) transparent}
+.fx .cp210-col{display:flex;flex-flow:column;gap:10px;min-width:0;padding:12px;border-radius:12px;scroll-snap-align:start;background:var(--fx-fundo);border-top:3px solid #8293b3}
+.fx .cp210-col:nth-child(2),.fx .cp210-col:nth-child(3){border-color:#d59a35}
+.fx .cp210-col:nth-child(4){border-color:#7866e0}
+.fx .cp210-col:nth-child(n+5){border-color:#149779}
+.fx .cp210-card{padding:12px;text-align:left;border:1px solid var(--fx-borda);box-shadow:var(--fx-sombra);border-radius:10px;background:var(--fx-card,#fff);color:var(--fx-tinta);display:grid;gap:6px;overflow-wrap:anywhere}
+.fx .cp210-card:hover{border-color:var(--fx-roxo)}
+.fx .cp210-card>span{font-size:12px}
+.fx [data-necessidade210]{scroll-margin-block:140px}
+.fx [data-necessidade210]:focus{outline:2px solid var(--fx-roxo);outline-offset:4px;border-radius:8px}
+.fx .cp210-col>.fx-row{min-height:42px;align-items:flex-start}
+@media (max-width:520px){.fx .cp210-board{grid-auto-columns:min(85%,245px)}.fx .cp210-col{padding:9px}}
+/* V210 · faixas do planejamento e atalhos do quadro */
+.fx .v210-jump{display:flex;gap:6px;overflow-x:auto;padding:2px 0 9px;overscroll-behavior-inline:contain;scrollbar-width:thin;scrollbar-color:#98aaca transparent}
+.fx .v210-jump .fx-btn{flex:0 0 auto;font-size:12px;min-height:32px;white-space:nowrap;border:1px solid #d7def1;color:#304768;background:white}
+.fx .v210-jump .fx-btn:hover,.fx .v210-jump .fx-btn:focus-visible{border-color:#6755e7;color:#3425b5;background:#efedff}
+.fx .v210-shortcuts{margin:13px 0 15px;border:1px solid #d5dbf0;background:linear-gradient(130deg,#f0f0ff,#f4f9ff);border-radius:15px;padding:14px 16px;display:grid;gap:10px;color:#213951}
+.fx .v210-shortcuts .fx-btn{font-size:12px;min-height:36px;white-space:normal;overflow-wrap:anywhere}
+.fx .v210-shortcuts .fx-soft{background:white;border:1px solid #d3dbee}
+.fx .v210-shortcuts small{color:#3c5673}
+.fx .v210-ops{width:100%;display:flex;align-items:center;flex-wrap:wrap;gap:3px;border-bottom:1px solid #dfe6f1;padding:6px 0}
+.fx .v210-ops b{flex-basis:100%;color:#566785;letter-spacing:.02em;font-size:12px}
+.fx .v210-strip{display:flex;align-items:center;justify-content:flex-start}
+.fx .fx-card .v210-next,.fx .fx-card .v210-detail{display:block;overflow-wrap:anywhere;margin:.28rem 0;font-size:12px;color:#405878}
+.fx .fx-card .v210-late{color:#a72a34;font-weight:700}
+.fx .fx-card .v210-next{color:#3e3994}
+.fx .v210-done{border-top-color:#10866d;background:#e1f3ed}
+.fx .v210-brand{height:31px;width:31px;object-fit:contain;vertical-align:middle;margin-right:8px}
+.fx .fx-nav{scrollbar-width:thin}
+.fx .fx-maquinas .fx-atalhos{max-width:100%}
+.fx .v210-flow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;margin-bottom:10px}
+.fx .v210-flow span{border:1px solid #d2dbed;background:#fff;color:#334e69;padding:6px 10px;border-radius:8px}
+.fx .v210-flow span:first-child{background:#193553;color:white}
+.fx .v210-flow b{font-size:11px;font-weight:600;color:#607590}
+@media (max-width:600px){
+.fx .v210-shortcuts{padding:12px}
+.fx .v210-shortcuts .fx-btn{min-height:43px;flex:1 1 116px}
+.fx .v210-shortcuts .fx-row{gap:6px}
+.fx .v210-brand{height:25px;width:25px;margin-right:4px}
+}
+@media (prefers-color-scheme:dark){
+.fx .v210-shortcuts,.fx .v210-done,.fx .v210-jump .fx-btn{background:#20304b;color:#f0f4ff;border-color:#465571}
+.fx .v210-shortcuts small,.fx .v210-ops b,.fx .v210-flow b{color:#9cabc1}
+.fx .v210-shortcuts .fx-soft{background:#2c405e;color:white;border-color:#455778}
+}
+
+/* PCP 210 • agenda e equipes */
+.fx .inst210-listas{display:flex;gap:12px;align-items:flex-start;overflow-x:auto;padding:4px 0 16px;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+.fx .inst210-col{flex:0 0 min(255px,88%);scroll-snap-align:start;border-radius:13px;background:var(--fx-bg,#f0f4fa);padding:10px;border:1px solid #9cacc733;max-height:min(530px,68vh);overflow-y:auto}
+.fx .inst210-col h3{font-size:14px;display:flex;align-items:center;justify-content:space-between;gap:4px;margin:2px 0 10px;overflow-wrap:anywhere}
+.fx .inst210-col article{border:1px solid #dbe3ee;border-left:4px solid #5365d7;border-radius:11px;background:var(--fx-card,#fff);padding:10px;margin:8px 0;overflow-wrap:anywhere;display:grid;gap:6px}
+.fx .inst210-col article[data-falta]{border-left-color:#c47a19}
+.fx .inst210-col article[data-conferir]{border-left-color:#0a9078}
+.fx .inst210-col article small{display:block;line-height:1.45}
+.fx .inst210-col .fx-btn{white-space:normal;max-width:100%;min-height:36px}
+.fx .inst210-conf{margin:12px 0}
+.fx .inst210-conf p{margin:.45rem 0}
+.fx .inst210-aviso{border-left:3px solid #d59024;padding:.6rem .8rem;background:#fdcc6017}
+.fx .inst210-acao{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
+.fx .inst210-acao .fx-btn{text-decoration:none}
+.fx [data-exp] .fx-check[hidden]{display:none!important}
+.fx [data-exp] [data-apoio-aviso]:empty{display:none}
+.fx [data-exp] [data-apoio-aviso]{margin:8px 0}
+.fx .inst210-col .fx-muted{margin:6px 0}
+.fx .inst210-listas:focus-visible{outline:2px solid #5969f3;outline-offset:2px}
+.fx .inst210-col .fx-badge{white-space:normal}
+.fx [data-carteira210]{margin:0 0 16px;padding:16px;background:white;border:1px solid #d6e2ee;border-radius:14px;color:#18354f}
+.fx .v210-busca{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.fx .v210-busca h2{margin:0 auto 0 0}.fx .v210-busca input{width:min(100%,320px)}.fx .v210-busca select{width:auto;max-width:100%}
+.fx [data-aviso210]{font-size:13px;margin:10px 0;color:#425d74}
+.fx .v210-os-lista{max-height:clamp(200px,36vh,380px);overflow:auto;overscroll-behavior:contain}
+.fx .v210-os-lista article{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 6px;border-top:1px solid #dce6f0;font-size:14px}
+.fx .v210-os-lista article>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.fx .v210-os-lista small{display:block;color:#445b72;font-size:13px;line-height:1.5;margin-top:3px}
+.fx .v210-pag{padding-top:9px;border-top:1px solid #dce6f0}
+@media(max-width:650px){.fx .v210-os-lista article{flex-direction:column;align-items:stretch}.fx .v210-busca>*{flex:1 1 100%}.fx [data-carteira210]{padding:10px}}

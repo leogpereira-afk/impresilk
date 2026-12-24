@@ -18,8 +18,8 @@ test('Estrutura · mapa, destinos e operações mantêm as identificações dist
  const c=base();
  assert.equal(c.setores.filter(x=>x.mapa&&x.tipo==='setor').length,17);
  assert.equal(c.setores.filter(x=>x.mapa&&x.tipo==='fila').length,20);
- assert.equal(c.setores.filter(x=>x.planejamento).length,24);
- assert.deepEqual([c.processos.length,c.operacoes.length,c.saidas.length,c.estados.length],[15,26,4,6]);
+ assert.equal(c.setores.filter(x=>x.planejamento).length,26);
+ assert.deepEqual([c.processos.length,c.operacoes.length,c.saidas.length,c.estados.length],[15,47,4,6]);
  assert.equal(c.operacoes.find(x=>x.id==='recorte').setorId,'impressao');
  assert.equal(c.operacoes.find(x=>x.id==='uv').uso,'brindes');
  assert.equal(c.setores.find(x=>x.id==='soldagem').mapa,true);
@@ -68,7 +68,7 @@ test('Estrutura · rejeita scripts, permissões, IDs colidentes e alterações d
  }
  const c=modelo(s);c.estados.pop();assert.throws(()=>salvar(s,c));
  const x=modelo(s);x.operacoes=[];x.saidas=[];salvar(s,x);
- assert.equal(rascunho(s).operacoes.length,26);assert.equal(rascunho(s).saidas.length,4);
+ assert.equal(rascunho(s).operacoes.length,47);assert.equal(rascunho(s).saidas.length,4);
 });
 test('Estrutura · modelagem com setor local não altera nenhum acesso, passagem ou ordem',()=>{
  const s=estado();

@@ -247,3 +247,11 @@ O dono confirmou “o pcp e eu no caso , rodar prompt” depois de solicitar set
 ## D-035 · 24/12/2026 · Catálogo de produtos vinculado às O.S.
 
 O dono autorizou “pode subir esse catálogo completo no pcp e integrar com o mubi pra quando eu abrir a os já puxar os produtos com os roteiros certos e deixar tudo editável nas configurações”. Fonte no chat do PCP. Registro por codex. Publicação da central de configuração e da consulta privada por item no fluxo v209. Complementa D-034 e amplia a carteira de planejamento de D-027, preservando postos, autorizações, aprovação das artes e confirmação da produção. O catálogo é uma referência interna da empresa. Conferir docs/planos/2026-12-24-catalogo.md.
+
+## D-036 · 24/12/2026 · Organização do quadro e montagem de portas
+
+O dono solicitou “executar e so add o setor de Montagem de portas e outros”. Fonte no chat do PCP, após a definição de Impressão com acabamento digital, Corte e Brindes, a reunião de setores e o vínculo da instalação com a conferência da entrega. Registro por codex. A organização da v210 reaproveita as filas com seus identificadores, incluindo uma única área de Montagem de portas e outros entre os 18 setores. O planejamento distingue as máquinas e as etapas por item. A programação pode consultar a conferência oficial, preservando o cálculo de Performance. Complementa D-034 e D-035 sem ampliar as permissões de operação ou autorizar publicação. Aplicação no quadro, na configuração e na consulta privada do fluxo. Ver docs/planos/2026-12-24-fluxo-210.md.
+
+## D-037 · 24/12/2026 · Publicação do fluxo v210 com a carteira completa
+
+O dono confirmou “subir ja quero com todas as o.s” após a apresentação da revisão local. Fonte no chat do PCP. Registro por codex. Publicação do fluxo no servidor e na tela com todos os registros disponíveis da empresa no espelho de ordens do Mubi para consulta pessoal de planejamento e gestão. Mantém a seleção das ordens elegíveis, os acessos e o piloto operacional. Complementa D-036. Aplicada na ação carteira210 e na aba Todas as O.S. A passagem usa somente informações técnicas de publicação.

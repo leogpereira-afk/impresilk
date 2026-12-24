@@ -1,7 +1,8 @@
 // Estrutura administrativa versionada do PCP. Nenhuma gravação na origem ou nas O.S.
 // Mapa de consulta, colunas do quadro e operações são conjuntos distintos.
 // A configuração inicial preserva os identificadores públicos do fluxo v208.
-const colunasFixas=['impressao','serralheria','router','acabamento','uv','pintura','acm','acrilicos','corpo','montagem-letras','eletrica','letras','portas','compras','suprimentos','recebimento','expedicao','instalacao','externo','triagem','entrega','projetos','medicao','terceiro'];
+import {complementos210,mapa210,compativel210} from './oficina210.mjs';
+const colunasFixas=['comercial','pcp','impressao','serralheria','router','acabamento','uv','pintura','acm','acrilicos','corpo','montagem-letras','eletrica','letras','portas','compras','suprimentos','recebimento','expedicao','instalacao','externo','triagem','entrega','projetos','medicao','terceiro'];
 const mapaEmpresa=[
  ['triagem','Recepção e triagem','Comercial e criação','Setor','Receber o pedido e identificar o atendimento necessário.'],
  ['comercial','Comercial','Comercial e criação','Setor','Acompanhar o orçamento, o aceite e o prazo combinado.'],
@@ -83,7 +84,8 @@ const paralelosOficina=[
   depende:[[],[0],[],[2],[],[4],[5],[],[],[6,7,8],[9],[1,3,10]],
   componentes:['Estrutura','Estrutura','Revestimento','Revestimento','Corpo','Corpo','Corpo','Face','Fundo','Letra','Letra','Conjunto']}
 ];
-const passosOficina=[
+export const passosOficina=[
+ ...complementos210.map(x=>[x.id,x.nome,x.operacao,x.setorId,x.uso]),
  ['impressao','Impressão','Imprimir','impressao','impressao'],
  ['recorte','Recorte digital','Recortar na plotter','impressao','recorte'],
  ['router','Corte','Cortar ou usinar','router','corte'],
@@ -95,7 +97,7 @@ const passosOficina=[
  ['soldagem','Soldagem de letras','Soldar letras','letras'],
  ['montar-letras','Montagem de letras','Montar letras','letras'],
  ['acrilico','Acrílicos','Preparar acrílicos','router','corte'],
- ['portas','Portas','Montar portas'],
+ ['portas','Montagem de portas e outros','Montar portas'],
  ['externo','Acabamento externo','Executar acabamento externo'],
  ['acm','Fabricação de ACM','Dobrar e preparar ACM'],
  ['acrilicos','Peças de acrílico','Fabricar peças de acrílico'],
@@ -112,7 +114,7 @@ const passosOficina=[
  ['kit','Montar kits','Montar e identificar kits','uv']
 ].map(([id,nome,operacao,setorId=id,uso=''])=>({id,nome,operacao,setorId,uso}));
 for(const op of passosOficina){
- if(['compras','recebimento','estoque','medicao','arte','amostra','terceiro'].includes(op.id))op.preparacao=true;
+ if(['compras','recebimento','estoque','medicao','arte','amostra','terceiro','atendimento','planejar','criar','arte-final'].includes(op.id))op.preparacao=true;
 }
 const saidasOficina=[
  {id:'pronto',nome:'Pronto no setor',fim:[]},
@@ -162,11 +164,12 @@ const inicial={
  estados:rotulos.map(([id,nome,cor],i)=>({id,nome,cor,ordem:i+1,visivel:true,motivos:'',alerta:0})),
  operacoes:passosOficina,saidas:saidasOficina
 };
+export function organizacao210(cat){return mapa210(cat,inicial.setores)}
 export function base(){return copiar(inicial)}
 const publicado=s=>s.estrutura?.ativa||inicial;
 const versao=s=>s.estrutura?.versao??0;
-export function catalogo(s){return {...copiar(publicado(s)),versao:versao(s)}}
-export function rascunho(s){return s.estrutura?.rascunho?{...copiar(s.estrutura.rascunho),versao:versao(s)}:null}
+export function catalogo(s){return {...copiar(publicado(s)),operacoes:copiar(passosOficina),versao:versao(s)}}
+export function rascunho(s){return s.estrutura?.rascunho?{...copiar(s.estrutura.rascunho),operacoes:copiar(passosOficina),versao:versao(s)}:null}
 function exigir(ok,msg,status=400){
  if(!ok)throw Object.assign(new Error(msg),{status});
 }
@@ -334,6 +337,7 @@ function conferirProcesso(s,p,cat,aviso){
    erro('Informe o tipo de tinta e a cor só para pintura, com até 80 caracteres por campo.');
   if(!alvo||p.ativo&&(!alvo.ativo||!alvo.planejamento))erro('Confirme o setor e a exibição no planejamento.');
   if(op&&op.setorId!==e.setor&&!e.setor.startsWith('cfg-'))erro('Operação incompatível com o setor.');
+  if(m&&e.operacao==='cartela'&&!compativel210(e.operacao,pega(s.maquinas||[],m.patrimonio)||m))erro('Confira a Nina Cut na etapa de cartela.');
   if(e.maquina&&(!m||m.setor!==e.setor||!op?.uso||m.operacao!==op.uso||p.ativo&&!m.ativo))erro('Máquina incompatível com a operação ou setor.');
   if(p.ativo&&!regraPessoa(s,e.responsavel))erro('Responsável sem vínculo ativo no RH.');
   const pais=new Set();

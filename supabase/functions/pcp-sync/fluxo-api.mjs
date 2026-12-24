@@ -1,4 +1,4 @@
-import {catalogo} from './estrutura.mjs';
+import {catalogo,organizacao210} from './estrutura.mjs';
 // Adaptador privado do piloto. Não altera fichas de origem, estoque ou ERP.
 import {exigir,vazio,perfil,recalcular,aplicar,visao} from './fluxo.mjs';
 import {validarJpeg,podeLer} from './pranchas.mjs';
@@ -57,7 +57,7 @@ async function guardar(db,nova){
 function selecionarPosto(s,id,agora){
  return exigir(s.terminais.find(t=>t.id===id&&!t.revogado&&t.ate>agora),'Este terminal precisa de autorização da gestão.',403);
 }
-const camposExternos=['baseProdutos209','pessoas','maquinas','veiculos','pedidos','equipes','evidencias','fontes','janelas','equipesPlano208','financeiro208'];
+const camposExternos=['frotaPlano210','baseProdutos209','pessoas','maquinas','veiculos','pedidos','equipes','evidencias','fontes','janelas','equipesPlano208','financeiro208'];
 export function pessoasRH(rows,piloto=false){
  return rows.filter(g=>typeof g.idPessoa==='string'&&/^\d{6}$/.test(g.idPessoa)).map(g=>({
   id:g.idPessoa,nome:String(g.nome||''),ativo:(!piloto||g.empresa==='Impresilk'&&!rows.some(a=>arr(a.idPessoaAnteriores).includes(g.idPessoa)))&&!!g.nome&&!g.idPessoaBloqueado&&!g.dataDesligamento&&['ativo','experiencia','direcao','aviso'].includes(g.statusId)
@@ -126,6 +126,8 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamen
   return {id:g.id,nome:g.nome,classe:g.tipo,...(piloto?{uso:g.uso}:{}),lugares:Number(g.lugares)||0,disponivel:r?.disponivel===true,setores:r?.setores||[]};
  });
  s.veiculos=recursos.filter(a=>a.classe==='veiculo');s.maquinas=recursos.filter(a=>a.classe==='maquina');
+ // Recursos de planejamento não habilitam a saída nem substituem a autorização do veículo.
+ if(piloto&&produtos209&&planejamento)s.frotaPlano210=frotaPrevista210(linha(ativos),linha(patrimonio));
  const fonte=linha(origens);
  if(piloto)exigir(fonte?.em&&Array.isArray(fonte.ordens),'A carteira do Mubi está indisponível ou sem atualização há mais de duas horas. Tente atualizar novamente.',503);
  const rows=piloto?fonte.ordens:fonte;
@@ -200,6 +202,24 @@ async function identificar(s,b,dep,agora){
  if(b.op==='sair'){await gravar({sessao:null,pessoa:null});return {resposta:{ok:true}}}
  return {user:{id:row.pessoa},terminal,versao:row.revisao,sessao:row.sessao};
 }
+// Índice de consulta. Nunca entra no estado da produção, nos postos ou no plano financeiro.
+export function ordensMubi210(cache,em){
+ const atualizado=Date.parse(cache?.atualizado_em);
+ exigir(Number.isFinite(atualizado)&&atualizado===em&&Array.isArray(cache?.valor),'A carteira foi atualizada. Recarregue o quadro para consultá-la.',409);
+ const lista=cache.valor.filter(x=>x?.empresaNome==='Impresilk C. V. Ltda');
+ const ids=new Set();
+ const seguro=v=>{
+  const t=rotulo208(v,120);
+  return /[<>{}@$]|https?:|www\.|(?:\d[\s./()-]*){7}|\b(cpf|cnpj|whats|tel|pix|boleto|desconto|contato|senha|email|telefone|preço|valor|custo|endereço)\b/i.test(t)?'':t;
+ };
+ return lista.map(x=>{
+  const erpId=rotulo208(String(x.id??''),100);
+  exigir(erpId&&!ids.has(erpId),'O Mubi retornou ordens sem identificação única. Atualize a carteira.',409);ids.add(erpId);
+  const produtos=[...new Set(arr(x.itens).map(i=>[seguro(i?.produto),seguro(i?.modelo)].filter(Boolean).join(' · ')).filter(Boolean))];
+  return {erpId,numero:rotulo208(String(x.numero??''),60),cliente:rotulo208(x.cliente,200),cancelada:x.cancelada!==false,
+   tipo:seguro(x.tipo),data:/^\d{4}-\d{2}-\d{2}/.test(x.data)?x.data.slice(0,10):'',produtos};
+ });
+}
 export async function atenderFluxo(b,dep){
  const {empresa,sb}=dep;
  exigir(/^[a-z0-9_-]{1,64}$/i.test(empresa),'Piloto ainda não ativado.',403);
@@ -220,16 +240,32 @@ export async function atenderFluxo(b,dep){
  if(b.op==='mapa'){
   exigir(dep.piloto&&!auth.terminal&&auth.user?.id,'Acesso pessoal necessário.',403);
   const cat=catalogo(s);
+  if(b.organizacao210===true)return {versao:s.estrutura?.ativa?.versao||0,mapa:organizacao210(cat).map(({id,nome,area,tipo,descricao,cor,icone,apelido})=>({id,nome,area,tipo,descricao,cor,icone,apelido}))};
   return {versao:s.estrutura?.ativa?.versao||0,mapa:cat.setores.filter(k=>k.mapa&&k.ativo)
    .sort((a,b)=>a.ordem-b.ordem).map(({id,nome,grupo,tipo,descricao,cor,icone,apelido})=>
     ({id,nome,area:grupo,tipo:tipo==='fila'?'Fila':'Setor',descricao,cor,icone,apelido}))};
  }
  await carregar(s,dep,agora,!auth.terminal&&['admin','pcp'].includes(auth.user?.papel));
  const ctx=perfil(s,auth.user,agora,auth.terminal);
+ if(b.op==='carteira210'){
+  exigir(dep.piloto&&dep.produtos209&&!auth.terminal&&!ctx.posto&&(ctx.pcp||ctx.gestao),'Entre com a conta pessoal de planejamento ou gestão.',403);
+  exigir(s.versao===b.versao&&b.em===s.fontes.em,'A origem mudou. Atualize o quadro para consultar as ordens.',409);
+  const cache=linha(await sb.from('painel_cache').select('valor,atualizado_em').eq('chave','ordens').maybeSingle());
+  return {em:s.fontes.em,versao:s.versao,ordens:ordensMubi210(cache,s.fontes.em)};
+ }
  if(dep.piloto&&dep.produtos209&&!auth.terminal&&(ctx.pcp||ctx.gestao)){
   const base=linha(await sb.rpc('pcp_fluxo_catalogo209'));
   exigir(Array.isArray(base)&&base.length>0,'Não foi possível carregar o catálogo privado. Atualize o quadro.',503);
   s.baseProdutos209=base;
+ }
+ if(b.op==='instalacao210'){
+  exigir(dep.piloto&&dep.produtos209&&!auth.terminal&&!ctx.posto&&(ctx.pcp||ctx.gestao),'Use sua conta pessoal do planejamento.',403);
+  const fila=s.os.filter(o=>o.id===b.osId&&o.empresa===s.empresa&&o.origemId);
+  exigir(fila.length===1&&s.versao===b.versao,'Atualize a O.S. para rever a conferência.',409);
+  const o=fila[0];
+  exigir(s.os.filter(a=>a.origemId===o.origemId).length===1,'Origem repetida. Revise o planejamento.',409);
+  const row=linha(await sb.from('pcp_registros').select('id,registro->numero,registro->cliente,registro->itens,registro->conferenciasEntrega,registro->entregaLancada,registro->cancelamento,registro->statusERP').eq('colecao','os').eq('apagado',false).eq('id',o.origemId).maybeSingle());
+  return {osId:o.id,versao:s.versao,...vinculoInstalacao210(s,o,row,agora)};
  }
  if(b.op==='ler')return visao(s,ctx);
  const bucket=sb.storage.from('pcp-fluxo-privado');
@@ -274,4 +310,52 @@ export function escopoAutorizado(adesao,agora,interruptor,empresaConfigurada){
   Date.parse(adesao.inicio)<=agora&&agora<Date.parse(adesao.fim)&&Date.parse(adesao.fim)-Date.parse(adesao.inicio)<=31*86400000;
  exigir(ok,'O piloto de produção não está ativo para este escopo.',403);
  return {empresa:adesao.empresa,piloto:true,fontes:{}};
+}
+
+// Conferência oficial é consultada por O.S., nunca gravada no estado do piloto.
+// A apuração e os períodos fechados continuam sob o motor de Performance.
+import {CONFERENCIA_ENTREGA as entregas210} from '../_shared/pcp-conferencia-entrega.mjs';
+import {DIVISAO as divisao210} from '../_shared/pcp-divisao.mjs';
+
+export function frotaPrevista210(ativos,patrimonios){
+ return arr(ativos).filter(a=>a?.tipo==='veiculo'&&typeof a.id==='string'&&a.id.trim()&&
+  typeof a.nome==='string'&&a.nome.trim()&&/^(ativo|ativa)$/i.test(a.status||'')&&Number.isSafeInteger(+a.lugares)&&
+  +a.lugares>=1&&+a.lugares<=100&&ativos.filter(x=>x.id===a.id).length===1&&
+  !a.manutencao&&a.disponivel!==false&&patrimonios.filter(x=>x.origem===a.id).length<=1&&
+  !patrimonios.some(x=>x.origem===a.id&&x.situacao!=='uso'))
+  .map(a=>({id:a.id,nome:a.nome,lugares:+a.lugares,previsto:true}));
+}
+export function vinculoInstalacao210(s,o,row,agora){
+ const bloqueio=aviso=>({aviso,entregas:[]});
+ if(!row||!o.origemId||o.origemId!==row.id||!o.numero||o.numero!==String(row.numero)||!o.cliente||o.cliente!==row.cliente||
+    o.cancelada||row.cancelamento?.ativo===true||/cancel/i.test(row.statusERP||''))return bloqueio('Origem indisponível ou alterada. Confira a O.S.');
+ const oficiais=row.conferenciasEntrega;
+ if(oficiais==null||Array.isArray(oficiais)&&!oficiais.length)return bloqueio(row.entregaLancada?
+   'Há um lançamento por O.S. inteira. Consulte o histórico da Performance antes de qualquer divisão.':
+   'Nenhuma conferência oficial por item. A programação sozinha não gera pontuação.');
+ if(!Array.isArray(oficiais)||arr(row.itens).length!==o.itens.length||o.itens.some(i=>!i.id||arr(row.itens).filter(x=>x?.uid===i.id&&Number(x.qtde)===i.qtd).length!==1))
+  return bloqueio('Itens alterados. Revise o vínculo antes de conferir.');
+ const hoje=new Date(agora-10800000).toISOString().slice(0,10);
+ try{
+  if(entregas210.validar(row,oficiais,hoje))return bloqueio('Confira a identidade, o dia e o saldo dos itens na Performance.');
+  const saida=[];
+  for(const e of oficiais){
+   if(divisao210.validar(e.alocacao)||e.alocacao.conferirRH)return bloqueio('Divisão de equipe ou cadastro do RH em revisão.');
+   const pessoas=divisao210.finais(e.alocacao);
+   const itens=e.itens.map(i=>({itemId:i.chave.slice(4),qtd:i.qtde}));
+   if(itens.some(i=>!o.itens.some(x=>x.id===i.itemId)))return bloqueio('Item sem identificação no PCP.');
+   const grupos=e.alocacao.grupos.map((g,j)=>{
+    const nome=arr(s.equipesPlano208).find(k=>k.id===g.equipeId)?.nome;
+    const membros=pessoas.filter(x=>x.grupo===j).map(x=>arr(s.pessoas).find(p=>p.id===x.pessoaId)?.nome||'Participante histórico');
+    return {equipe:nome||(g.equipeId?'Equipe histórica':'Grupo avulso'),membros};
+   });
+   const planos=arr(s.saidas208).filter(v=>v.osId===o.id&&!v.cancelada&&!v.assistencia&&v.data===e.dia&&itens.some(i=>i.itemId===v.itemId));
+   const realizado=new Set(pessoas.map(p=>p.pessoaId)),previsto=new Set(planos.flatMap(v=>arr(v.pessoas)));
+   const equipes=new Set(e.alocacao.grupos.map(g=>g.equipeId)),previstas=new Set(planos.flatMap(v=>[v.equipeId,v.apoioId].filter(Boolean)));
+   const iguais=(a,b)=>a.size===b.size&&Array.from(a).every(x=>b.has(x));
+   const comparacao=!planos.length?'Sem programação para comparar':iguais(realizado,previsto)&&iguais(equipes,previstas)?'Participação igual ao previsto':'Participação diferente do previsto';
+   saida.push({dia:e.dia,itens,grupos,comparacao});
+  }
+  return {entregas:saida,aviso:'Divisão registrada na conferência. Nomes pelo cadastro disponível. O resultado oficial segue a apuração da Performance.'};
+ }catch{return bloqueio('Não foi possível conferir os registros da entrega.');}
 }
