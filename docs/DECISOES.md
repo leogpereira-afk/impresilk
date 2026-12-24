@@ -277,3 +277,7 @@ O dono autorizou no chat do PCP “pode subir a v211 completa no servidor e na t
 O dono autorizou no chat do PCP “pode corrigir esses dois pontos e adicionar o card das os bloqueadas com o motivo de cada uma, testar e subir a v212 completa”. Pediu também “olha essa ficha de fluxo pode ajudar como vai andar os cards associar a inteligencioa”. Registro por codex. Complementa D-038, D-039 e D-040. Aplicação em pcp-mubisys, pcp-sync e no Quadro e Central do fluxo.
 
 Separar as concluídas com prazo passado das atrasadas. Revalidar fichas antigas ainda em produção por origem e por item. Mostrar ao planejamento as O.S. bloqueadas com motivo e orientação. Usar a ficha como referência para explicar as verificações em cada cartão. Nenhuma mudança de acesso, pontuação ou condição de liberação. Nenhum avanço automático. Ver docs/planos/2026-12-24-planejamento-212.md.
+
+## D-042 · 24/12/2026 · Liberação por produto e roteiro da v213
+
+O dono autorizou no chat do PCP “pode fazer essa inteligencia de liberação por produto usando a ficha pra ele ja saber por quais setores o card vai passar e o que falta pra avançar, testar e subir a v213 completa”. Registro por codex. Complementa D-041. Aplicação em pcp-sync, prévia por item, Quadro e carteira. Usar a ficha ativa para orientar o caminho e explicar as pendências do cartão. Manter a decisão do PCP nos casos sem correspondência segura e as autorizações de execução e conferência. Ver docs/planos/2026-12-24-liberacao-213.md.

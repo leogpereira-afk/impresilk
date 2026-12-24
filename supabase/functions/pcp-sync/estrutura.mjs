@@ -110,6 +110,9 @@ export const passosOficina=[
  ['compras','Compras','Providenciar material faltante'],
  ['terceiro','Terceirização','Acompanhar serviço externo'],
  ['recebimento','Recebimento','Conferir o recebimento'],
+ ['kit-campo','Kit de instalação','Preparar kit de instalação','expedicao'],
+ ['apoio-os','Apoio da O.S.','Validar o apoio do serviço','pcp'],
+ ['separar-item','Separação de material','Separar e identificar o material','suprimentos'],
  ['amostra','Amostra do brinde','Validar amostra','uv'],
  ['kit','Montar kits','Montar e identificar kits','uv']
 ].map(([id,nome,operacao,setorId=id,uso=''])=>({id,nome,operacao,setorId,uso}));
@@ -123,6 +126,7 @@ const saidasOficina=[
  {id:'instalacao',nome:'Instalação',fim:[['instalacao','Programar instalação'],['instalacao','Instalar no local'],['instalacao','Conferir instalação',true]]}
 ];
 
+import {erroAvulsa213} from './roteiro213.mjs';
 import {normalizarFichas,validarProdutos} from './produtos209.mjs';
 const grupos=['setores','maquinas','processos','cards','estados'];
 const categorias={setores:180,maquinas:240,processos:160,cards:180,estados:6};
@@ -325,6 +329,8 @@ const regraPessoa=(s,id)=>!id||unico(lista(s.pessoas),id)&&pega(s.pessoas,id).at
 function conferirProcesso(s,p,cat,aviso){
  const anteriores=new Map(),ancestrais=new Map(),tarefas=new Set();
  const falha=msg=>aviso(p.nome+' · '+msg);
+ const avulsa=erroAvulsa213(p.etapas.map(e=>e.operacao),p.saida);
+ if(avulsa)falha(avulsa);
  const dado=v=>v.length<=80&&!/[\u0000-\u001f]/.test(v);
  if(p.tipoLetra&&(!dado(p.tipoLetra)||!p.etapas.some(e=>['corpo','montagem-letras','soldagem','montar-letras','pintura'].includes(e.operacao))))
   falha('Confira o tipo de letra e inclua a operação correspondente.');

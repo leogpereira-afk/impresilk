@@ -1,3 +1,4 @@
+import {avulsas213,erroAvulsa213,guiaProduto213,verificarGuia213} from './roteiro213.mjs';
 // Cadastro interno. A base privada nunca integra o pacote do site.
 function exigir(ok,msg,status=400){if(!ok)throw Object.assign(new Error(msg),{status})}
 const fontes=['ativo','guia','acervo','estudo'];
@@ -27,6 +28,8 @@ export function normalizarFichas(base,edicoes=[],ops){
   exigir(fontes.includes(f.fonte)&&(!x||f.fonte===x.fonte)&&typeof f.ativo==='boolean','Mantenha a origem do produto.');
   exigir(Array.isArray(f.roteiro)&&f.roteiro.length>0&&f.roteiro.length<=24,'Use de uma a 24 instruções por ficha.');
   exigir(Array.isArray(f.passos)&&f.passos.length<=16&&f.passos.every((id,i)=>ops.some(o=>o.id===id)&&id!==f.passos[i-1]),'Confira os setores e evite operações repetidas em sequência.');
+  const avulsa=erroAvulsa213(f.passos);
+  exigir(!avulsa,avulsa);
   const fim=ops.find(o=>o.id===f.passos.at(-1));
   exigir(!fim?.preparacao,'Termine a sequência com uma operação produtiva.');
   const ativo=f.fonte==='ativo';
@@ -90,21 +93,55 @@ export function projetarProdutos(s,vista,gestao){
  const {lista,resolver}=resolverProdutos(s);
  vista.produtos209=lista;
  if(gestao&&vista.central209)vista.central209.originais209=s.baseProdutos209.filter(o=>lista.find(x=>x.id===o.id)!==o);
- const ficha=o=>({...o,itens:o.itens.map(i=>({...i,vinculo209:o.bloqueada?{motivo:'Origem em revisão'}:resolver(i,o)}))});
+ const fichas=new Map(lista.map(f=>[f.id,f])),editadas=new Set((s.estrutura?.ativa?.fichas||[]).map(f=>f.id));
+ const ficha=o=>({...o,itens:o.itens.map(i=>{
+  const vinculo209=o.bloqueada?{motivo:'Origem em revisão'}:resolver(i,o);
+  const item={...i,vinculo209};
+  // Uma ficha já gravada segue a sequência e as dependências da própria ordem.
+  if(!o.caminhos?.some(c=>c.itemId===i.id)&&!o.encerrada){
+   item.guia213=guiaProduto213(item,fichas.get(vinculo209.id),vista,editadas.has(vinculo209.id));
+   if(!vinculo209.id&&vinculo209.candidatos?.length)item.alternativas213=vinculo209.candidatos.map(id=>({
+    id,guia:guiaProduto213(item,fichas.get(id),vista,editadas.has(id))
+   }));
+  }
+  return item;
+ })});
  vista.pedidos=vista.pedidos.map(ficha);vista.os=vista.os.map(ficha);
 }
 export function registrarReferencia(s,o,c){
- if(!s.baseProdutos209?.length)return;
+ // Use a sequência construída pelo servidor, inclusive para o modelo que o
+ // cliente escolheu só pelo ID. Nunca aceitar uma avulsa sem ficha comprovada.
+ const linha=o.caminhos?.find(t=>t.itemId===c.itemId);
+ const passos=linha?.passos||c.passos||[];
+ const avulsas=avulsas213.filter(k=>passos.includes(k));
+ if(!s.baseProdutos209?.length){
+  exigir(!avulsas.length,'Atualize o catálogo antes de usar uma operação avulsa.',409);
+  return;
+ }
  const item=s.pedidos.find(p=>p.id===o.origemId)?.itens.find(i=>i.id===c.itemId);
  exigir(item&&!o.bloqueada,'Atualize a origem antes de planejar.',409);
  const {lista,resolver}=resolverProdutos(s),v=resolver(item,o);
  const manual=!!(!v.id&&c.confirmarCatalogo===true&&v.candidatos?.includes(c.catalogoId));
  const ficha=lista.find(f=>f.id===(manual?c.catalogoId:v.id));
  if(c.catalogoId!==undefined)exigir(ficha&&ficha.id===c.catalogoId&&c.catalogoVersao===(s.estrutura?.ativa?.versao||0),'O produto ou o roteiro mudou. Abra o item novamente.',409);
+ // Validar outra vez a ficha, mesmo se o navegador for de versão anterior.
+ if(c.tipo==='os.caminho'||c.tipo==='os.modelo'){
+  const editada=!!s.estrutura?.ativa?.fichas?.some(f=>f.id===ficha?.id);
+  const modelos209=s.estrutura?.ativa?.processos||(linha?.modelo209?[linha.modelo209]:[]);
+  const guia=guiaProduto213(item,ficha,{modelos209},editada);
+  const vinculado=!!linha?.modelo209?.id&&linha.modelo209.id===ficha?.processoId;
+  for(const k of avulsas){
+   exigir(guia.passos.includes(k)&&!(passos.length===1&&guia.passos.length>1),
+    'O produto não corresponde a esta operação avulsa. Confira a ficha do item.');
+  }
+  if(ficha&&(!vinculado||avulsas.length)){
+   const pendencias=verificarGuia213(guia,passos,linha?.saida||c.saida);
+   exigir(!pendencias.length,pendencias.join(' '));
+  }
+  if(ficha&&c.tipo==='os.caminho'&&ficha.roteiro.some(t=>normal(t).includes('impressao ou recorte')))
+   exigir(passos.some(k=>['impressao','recorte','cartela','contorno','meio-corte','corte-total'].includes(k)),'Escolha a produção do vinil antes de gravar.');
+ }
  if(!ficha)return;
- if(c.tipo==='os.caminho'&&ficha.roteiro.some(t=>normal(t).includes('impressao ou recorte')))
-  exigir(c.passos.some(k=>k==='impressao'||['recorte','cartela','contorno','meio-corte','corte-total'].includes(k)),'Escolha a produção do vinil antes de gravar.');
- const linha=o.caminhos.find(t=>t.itemId===item.id);
  const usadas=new Set(o.caminhos.map(x=>x.ficha209?.linha));
  const origem=manual?item.contexto?.alternativas?.find(x=>par(x)===par(ficha)&&!usadas.has(x.linha)):null;
  linha.ficha209={id:ficha.id,manual,...(origem?{linha:origem.linha}:{}),versao:s.estrutura?.ativa?.versao||0,produto:ficha.produto,modelo:ficha.modelo,roteiro:ficha.roteiro,

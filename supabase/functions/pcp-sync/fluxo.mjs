@@ -75,35 +75,102 @@ function revisaoAnterior(s,t){
  }
  return false;
 }
+const nomeEtapa213=t=>t.componente?t.componente+' / '+t.nome:t.nome;
+// O motor usa apenas o primeiro bloqueio, como antes. A gestão percorre a
+// mesma sequência para explicar as pendências simultâneas sem mover a fila.
 export function motivo(s,t,agora=Date.now()){
+ return impedimentos213(s,t,agora).next().value||'';
+}
+function* impedimentos213(s,t,agora,detalhar=false){
  const os=obter(s.os,t.osId);
- if(os.bloqueada)return 'Origem ou identidade em revisão';
- if(!os.liberada)return 'PCP deve liberar o roteiro';
+ if(os.bloqueada){yield 'Origem ou identidade em revisão';return}
+ if(!os.liberada)yield 'PCP deve liberar o roteiro';
  const faltam=t.dependencias.map(id=>obter(s.tarefas,id)).filter(d=>d.estado!=='concluida');
- if(faltam.length)return 'Aguarda '+faltam.map(f=>f.componente?f.componente+' / '+f.nome:f.nome).join(', ');
- if(revisaoAnterior(s,t))return 'Aguarda revisão de uma etapa anterior';
- if(t.saida==='entrega')return 'Saída planejada. Sem confirmação de entrega.';
- if(t.saida)return t.saida==='retirada'?'Aguardando retirada. Sem confirmação de entrega.':'Encaminhado à programação. Sem confirmação de instalação.';
- if(s.piloto&&!s.setores.some(k=>k.id===t.setorId))return 'Encaminhado para acompanhamento. Execução fora do piloto';
- if(t.revisar)return 'PCP deve decidir sobre a peça anterior';
- if(t.bloqueio)return t.bloqueio;
- if(t.pessoaId&&!s.pessoas.some(p=>p.id===t.pessoaId&&p.ativo))return 'Verificar vínculo no RH';
- if(t.grupo&&!liberada(s,t))return 'Aguarda JPG aprovado para este posto';
+ if(faltam.length){
+  if(detalhar)for(const d of faltam)yield 'Aguarda '+nomeEtapa213(d);
+  else yield 'Aguarda '+faltam.map(nomeEtapa213).join(', ');
+ }
+ if(revisaoAnterior(s,t))yield 'Aguarda revisão de uma etapa anterior';
+ if(t.saida){
+  yield t.saida==='entrega'?'Saída planejada. Sem confirmação de entrega.':t.saida==='retirada'?'Aguardando retirada. Sem confirmação de entrega.':'Encaminhado à programação. Sem confirmação de instalação.';
+  return;
+ }
+ if(s.piloto&&!s.setores.some(k=>k.id===t.setorId)){yield 'Encaminhado para acompanhamento. Execução fora do piloto';return}
+ if(t.revisar)yield 'PCP deve decidir sobre a peça anterior';
+ if(t.bloqueio)yield t.bloqueio;
+ if(t.pessoaId&&!s.pessoas.some(p=>p.id===t.pessoaId&&p.ativo))yield 'Verificar vínculo no RH';
+ if(t.grupo&&!liberada(s,t))yield 'Aguarda JPG aprovado para este posto';
  for(const id of t.materiais||[t.materialId].filter(Boolean)){
   const m=obter(s.materiais,id);
-  if(m.reservado<m.demanda)return 'Falta material de '+m.nome;
+  if(m.reservado<m.demanda)yield 'Falta material de '+m.nome;
  }
  if(t.grupo==='Instalação'){
   const v=s.visitas.find(v=>v.id===t.visitaId&&v.tarefas.includes(t.id)&&v.equipeId===t.equipeId);
-  if(!v||!v.liberada||v.cancelada||v.retorno)return 'Programar e liberar a saída';
+  if(!v||!v.liberada||v.cancelada||v.retorno)yield detalhar&&v&&!v.cancelada&&!v.retorno?'Liberar a saída da equipe':'Programar e liberar a saída';
  }
- if(t.maquinaPlanejadaId)return 'Máquina planejada. Aguardando confirmação para execução';
- if((t.recurso||t.usoRecurso==='recorte')&&!t.maquinaId)return 'Escolher uma máquina compatível';
- if(t.maquinaId&&!t.pessoaId)return 'Vincular operador habilitado';
- if(t.maquinaId&&!s.qualificacoes.some(a=>a.pessoaId===t.pessoaId&&a.recurso===t.maquinaId&&vigente(a,agora)))return 'Habilitação a confirmar';
- if(s.piloto&&t.maquinaId&&!podeOperar(s,t,t.maquinaId,t.pessoaId,agora))return 'Conferir acesso do operador';
- if(t.maquinaId&&!s.maquinas.some(m=>m.id===t.maquinaId&&(!s.piloto||m.uso===(t.usoRecurso||'impressao'))&&m.disponivel&&m.setores.includes(t.setorId)))return 'Máquina indisponível';
- return '';
+ if(t.maquinaPlanejadaId){yield 'Máquina planejada. Aguardando confirmação para execução';return}
+ if((t.recurso||t.usoRecurso==='recorte')&&!t.maquinaId)yield 'Escolher uma máquina compatível';
+ if(t.maquinaId&&!t.pessoaId)yield 'Vincular operador habilitado';
+ if(t.maquinaId&&t.pessoaId&&!s.qualificacoes.some(a=>a.pessoaId===t.pessoaId&&a.recurso===t.maquinaId&&vigente(a,agora)))yield 'Habilitação a confirmar';
+ if(s.piloto&&t.maquinaId&&t.pessoaId&&!podeOperar(s,t,t.maquinaId,t.pessoaId,agora))yield 'Conferir acesso do operador';
+ if(t.maquinaId&&!s.maquinas.some(m=>m.id===t.maquinaId&&(!s.piloto||m.uso===(t.usoRecurso||'impressao'))&&m.disponivel&&m.setores.includes(t.setorId)))yield 'Máquina indisponível';
+}
+// Só na resposta ampla. Cada par posto/pessoa é avaliado no máximo uma vez
+// por leitura, com as permissões reais do posto e sem divulgar identidades.
+function leitura213(s,agora){
+ const seguintes=new Map(),perfis=new Map();
+ for(const t of s.tarefas){
+  if(final(t))continue;
+  for(const id of t.dependencias){
+   if(!seguintes.has(id))seguintes.set(id,[]);
+   seguintes.get(id).push(t);
+  }
+ }
+ function pendenciaPosto(t){
+  if(!t.pessoaId&&!t.equipeId)return t.conferencia?'Vincular responsável pela conferência':'Vincular responsável pela execução';
+  const equipe=t.equipeId&&s.equipes.find(e=>e.id===t.equipeId);
+  const ids=t.pessoaId?[t.pessoaId]:equipe?.pessoas||[];
+  const disponiveis=ids.filter(id=>!t.conferencia||!t.dependencias.some(k=>obter(s.tarefas,k).por===id));
+  if(ids.length&&!disponiveis.length)return 'A conferência requer outra pessoa';
+  const postos=s.terminais.filter(p=>!p.revogado&&vigente(p,agora)&&p.setores.includes(t.setorId));
+  if(!postos.length)return 'Habilitar um posto para este setor';
+  for(const terminal of postos){
+   if(!perfis.has(terminal))perfis.set(terminal,new Map());
+   const cache=perfis.get(terminal);
+   for(const id of disponiveis){
+    if(!cache.has(id)){
+     try{
+      const p=perfil(s,{id},agora,terminal);
+      cache.set(id,new Set([...p.executar,...p.conferir]));
+     }catch(e){if(e.status!==403)throw e;cache.set(id,new Set())}
+    }
+    if(cache.get(id).has(t.id))return '';
+   }
+  }
+  return t.conferencia?'Conferir permissão de conferência no posto':'Conferir vínculo e permissão de execução no posto';
+ }
+ return t=>{
+  const proximas=(seguintes.get(t.id)||[]).filter(d=>d.osId===t.osId).map(nomeEtapa213);
+  if(t.estado==='cancelada')return {estado:'revisao',faltas:['Etapa cancelada'],proximas:[]};
+  if(t.revisar){
+   const faltas=['PCP deve decidir sobre a peça anterior'];
+   if(t.grupo&&!liberada(s,t))faltas.push('Aguarda JPG aprovado para este posto');
+   return {estado:'revisao',faltas,proximas};
+  }
+  if(final(t))return {estado:'concluida',faltas:[],proximas};
+  const faltas=[...impedimentos213(s,t,agora,true)];
+  const os=obter(s.os,t.osId);
+  const revisao=!!(os.bloqueada||t.retrabalho||t.corrigido||revisaoAnterior(s,t));
+  if(!os.bloqueada&&(t.maquinaId||t.maquinaPlanejadaId)){
+   const cfg=bloqueioCfg(s,t,t.maquinaPlanejadaId||t.maquinaId,true);
+   if(cfg)faltas.push(cfg);
+  }
+  if(!faltas.length){
+   const falta=t.estado!=='fila'?'Aguarda liberação da etapa no quadro':pendenciaPosto(t);
+   if(falta)faltas.push(falta);
+  }
+  return {estado:revisao?'revisao':faltas.length?'pendente':'liberada',faltas,proximas};
+ };
 }
 export function recalcular(s,agora){
  for(const t of s.tarefas){
@@ -142,9 +209,10 @@ export function visao(s,ctx){
    if(t.conferencia)conferencias.add(id);
   }
  }
+ const projetar213=ampla?leitura213(s,ctx.agora):null;
  const vista={piloto:!!s.piloto,versao:s.versao,empresa:s.empresa,setores:s.setores.filter(k=>ampla||ctx.escopo.includes(k.id)),pranchas,
   os:ordens.map(o=>ampla?o:{id:o.id,numero:o.numero,itens:o.itens.filter(i=>tarefas.some(t=>t.osId===o.id&&t.itemId===i.id)).map(({id,nome,qtd})=>({id,nome,qtd}))}),
-  tarefas:tarefas.map(t=>({...ampla?t:tarefaVisivel(t,ctx.agora),tempo:tempos(t,ctx.agora,ampla?s.janelas||null:null),estadoPrancha:!t.grupo?'Não se aplica':liberada(s,t)?'Aprovado':s.pranchas.some(p=>p.ativa&&p.tarefas.includes(t.id))?'Aguardando aprovação':'Falta prancha',motivo:final(t)?'':ampla?motivo(s,t,ctx.agora):(t.estado==='espera'?'Aguardando liberação pelo PCP':''),destino:mapa.get(t.id)||[],...(ctx.posto&&conferencias.has(t.id)&&mapa.get(t.id).length===1?{proximaConferencia:true}:{})})),
+  tarefas:tarefas.map(t=>({...ampla?t:tarefaVisivel(t,ctx.agora),tempo:tempos(t,ctx.agora,ampla?s.janelas||null:null),estadoPrancha:!t.grupo?'Não se aplica':liberada(s,t)?'Aprovado':s.pranchas.some(p=>p.ativa&&p.tarefas.includes(t.id))?'Aguardando aprovação':'Falta prancha',motivo:final(t)?'':ampla?motivo(s,t,ctx.agora):(t.estado==='espera'?'Aguardando liberação pelo PCP':''),destino:mapa.get(t.id)||[],...(ampla?{liberacao213:projetar213(t)}:{}),...(ctx.posto&&conferencias.has(t.id)&&mapa.get(t.id).length===1?{proximaConferencia:true}:{})})),
   maquinas:s.maquinas.filter(m=>ampla||tarefas.some(t=>t.maquinaId===m.id)).map(m=>ampla?m:{id:m.id,nome:m.nome})};
  if(ctx.posto){
   vista.programacao=s.visitas.filter(v=>!v.retorno&&!v.cancelada&&v.pessoas.includes(ctx.id)&&v.tarefas.some(id=>ctx.tarefas.includes(id))).map(v=>({
@@ -318,20 +386,33 @@ const saidasOficina=[
  {id:'retirada',nome:'Retirada pelo cliente',fim:[['triagem','Aguardar retirada pelo cliente']]},
  {id:'instalacao',nome:'Instalação',fim:[['instalacao','Programar instalação'],['instalacao','Instalar no local'],['instalacao','Conferir instalação',true]]}
 ];
+function conferenciaAvulsa213(passos,saida){
+ const unica=passos.length===1;
+ if(passos.includes('kit-campo')){
+  exigir(unica&&saida==='instalacao','O kit de instalação avulsa exige uma única operação e saída para instalação.');
+  return 'Conferir kit de instalação';
+ }
+ if(passos.includes('apoio-os')){
+  exigir(unica&&saida==='pronto','O apoio da O.S. exige uma única operação com saída pronta no setor.');
+  return 'Conferir apoio da O.S.';
+ }
+ return unica&&passos[0]==='separar-item'?'Conferir material separado':'';
+}
 function sequenciaDoItem(c){
  const {passos}=c;
  exigir(Array.isArray(passos)&&passos.length>=1&&passos.length<=16,'Escolha entre uma e dezesseis operações.');
+ const avulsa=conferenciaAvulsa213(passos,c.saida);
  const paralelo=c.paralelo===undefined?null:obter(paralelosOficina,c.paralelo);
  if(paralelo)exigir(passos.length===paralelo.passos.length&&passos.every((x,i)=>x===paralelo.passos[i]),'Confira as frentes e os componentes do roteiro.');
  const lista=passos.map((id,i)=>{
   const op=obter(passosOficina,id);
   exigir(!i||id!==passos[i-1],'A mesma operação aparece duas vezes seguidas.');
-  return {setorId:op.setorId,nome:op.operacao,grupo:'Produção',recurso:!!op.uso,usoRecurso:op.uso,conferencia:false,
+  return {setorId:op.setorId,nome:op.operacao,grupo:avulsa?'':'Produção',recurso:!!op.uso,usoRecurso:op.uso,conferencia:false,
    ...(paralelo?{componente:paralelo.componentes[i],depende:paralelo.depende[i]}:{})};
  });
- exigir(!obter(passosOficina,passos.at(-1)).preparacao,'Inclua uma operação de produção antes da conferência.');
+ exigir(avulsa||!obter(passosOficina,passos.at(-1)).preparacao,'Inclua uma operação de produção antes da conferência.');
  const saida=obter(saidasOficina,c.saida),local=lista.at(-1).setorId;
- lista.push({setorId:local,nome:'Conferir produção',grupo:'',recurso:false,conferencia:true});
+ lista.push({setorId:local,nome:avulsa||'Conferir produção',grupo:'',recurso:false,conferencia:true});
  for(const [setorId,nome,conferencia=false] of saida.fim){
   lista.push({setorId,nome,grupo:'',recurso:false,conferencia,saida:saida.id});
  }
@@ -1427,6 +1508,7 @@ function criarComModelo(s,o,c){
 }
 function etapasDoModelo(p,saida){
  exigir(p.etapas.length>=1&&p.etapas.length<=16,'Confira o tamanho do roteiro.');
+ const avulsa=conferenciaAvulsa213(p.etapas.map(e=>e.operacao),saida);
  const pendentes=new Set(),ids=new Map();
  const lista=p.etapas.map((e,i)=>{
   const op=obter(passosOficina,e.operacao);
@@ -1434,12 +1516,12 @@ function etapasDoModelo(p,saida){
   const depende=e.depende.map(id=>ids.get(id));
   depende.forEach(k=>pendentes.delete(k));pendentes.add(i);ids.set(e.id,i);
   exigir(e.setor===op.setorId||e.setor.startsWith('cfg-'),'Confira o setor desta operação.');
-  return {nome:e.nome||op.operacao,setorId:e.setor,operacao209:op.id,grupo:'Produção',recurso:!!op.uso,usoRecurso:op.uso,
+  return {nome:e.nome||op.operacao,setorId:e.setor,operacao209:op.id,grupo:avulsa?'':'Produção',recurso:!!op.uso,usoRecurso:op.uso,
     conferencia:!!e.conferencia,componente:e.componente||'',depende,referencia209:{documento:e.documento,responsavel:e.responsavel,
      prazo:e.prazo,liberacao:e.liberacao,retrabalho:e.retrabalho,opcional:e.opcional}};
  });
- exigir([...pendentes].every(k=>!obter(passosOficina,p.etapas[k].operacao).preparacao),'Conecte as etapas de apoio à produção.');
- lista.push({nome:'Conferir produção',setorId:lista.at(-1).setorId,conferencia:true,grupo:'',recurso:false,depende:[...pendentes]});
+ exigir(avulsa||[...pendentes].every(k=>!obter(passosOficina,p.etapas[k].operacao).preparacao),'Conecte as etapas de apoio à produção.');
+ lista.push({nome:avulsa||'Conferir produção',setorId:lista.at(-1).setorId,conferencia:true,grupo:'',recurso:false,depende:[...pendentes]});
  for(const [setorId,nome,conferencia=false] of obter(saidasOficina,saida).fim)
   lista.push({setorId,nome,conferencia,grupo:'',recurso:false,saida,depende:[lista.length-1]});
  return lista;

@@ -1382,3 +1382,46 @@ dialog.fx.fx-jpg.jp-view .jp-fit img{background:white}
  .fx .pc211 .pc211-tit{margin-top:5px}
  .fx .pc211 .pc211-tit small{margin-top:4px}
 }
+
+/* Cartão do Quadro · situação da etapa e dependências diretas */
+.fx .fx-unidade>.fx-lib213{
+ --lib-tinta:#82500b;--lib-fundo:#fff7e6;--lib-marca:#e0a335;
+ min-width:0;margin:3px 9px 8px;background:var(--lib-fundo);color:var(--lib-tinta);
+ border-left:3px solid var(--lib-marca);border-radius:7px;font-size:12px;line-height:1.4;overflow-wrap:anywhere;
+}
+.fx .fx-lib213[data-estado=revisao]{--lib-tinta:#962b41;--lib-fundo:#fff0f2;--lib-marca:#ce526a}
+.fx .fx-lib213[data-estado=liberada]{--lib-tinta:#08604c;--lib-fundo:#e7f8f2;--lib-marca:#219779}
+.fx .fx-lib213[data-estado=concluida]{--lib-tinta:#355984;--lib-fundo:#edf4fd;--lib-marca:#6b90bd}
+.fx div.fx-lib213,.fx details.fx-lib213>summary{padding:8px 10px}
+.fx details.fx-lib213>summary{cursor:pointer;list-style:none;position:relative;padding-right:27px;border-radius:6px}
+.fx details.fx-lib213>summary::-webkit-details-marker{display:none}
+.fx details.fx-lib213>summary::after{
+ content:'';position:absolute;top:11px;right:11px;width:6px;height:6px;border-right:2px solid currentColor;
+ border-bottom:2px solid currentColor;transform:rotate(45deg);
+}
+.fx details.fx-lib213[open]>summary::after{transform:rotate(225deg);top:15px}
+.fx details.fx-lib213>summary:focus-visible{outline:2px solid #3946c5;outline-offset:-2px}
+.fx details.fx-lib213>summary:hover{background:#142a4708}
+.fx .fx-lib213-titulo{display:flex;align-items:baseline;justify-content:space-between;gap:3px 8px;flex-wrap:wrap}
+.fx .fx-lib213-titulo>span{font-size:11.5px;font-weight:550}
+.fx .fx-lib213-motivo{display:block;margin-top:3px}
+.fx .fx-lib213-lista{margin:0 10px;padding:7px 0;border-top:1px solid #1839551c;color:#32475d}
+.fx .fx-lib213-lista ul{margin:3px 0 0;padding-left:16px}
+.fx .fx-lib213-lista li+li{margin-top:4px}
+.fx .fx-lib213-lista li::marker{color:var(--lib-tinta)}
+@media(pointer:coarse){.fx details.fx-lib213>summary{min-height:44px}}
+
+/* Caminho pela ficha do item */
+.pl213-guia{border:1px solid #c9dcea;border-radius:14px;padding:14px 18px;background:linear-gradient(100deg,#f1f9fb,#f7f8ff);color:#142f47;margin:12px 0;min-width:0;overflow-wrap:anywhere}
+.pl213-top{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:14px}
+.pl213-guia ol{display:flex;flex-wrap:wrap;gap:6px 9px;margin:9px 0 4px;padding:0;list-style:none;font-size:13px;font-weight:650}
+.pl213-guia ol li{display:flex;align-items:center;gap:9px;color:#124965;line-height:1.5;max-width:100%}
+.pl213-guia ol li span{color:#548299;font-size:18px;line-height:1}
+.pl213-guia details{margin-top:9px;font-size:13px;line-height:1.5}
+.pl213-guia summary{font-weight:620;cursor:pointer;color:#204f75}
+.pl213-guia ul{padding-left:18px;margin:6px 0 0}
+.pl213-guia .pl213-opcoes{margin-top:10px;flex-wrap:wrap;gap:6px}
+.pl213-guia .pl213-opcoes .fx-btn{min-height:34px;font-size:12px;text-align:left;white-space:normal;max-width:100%}
+.pl213-falta{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 9px;color:#7c4513;margin-top:8px;font-size:13px}
+.pl213-resumo{display:block;color:#225979;line-height:1.5;margin:6px 0 2px;overflow-wrap:anywhere}
+@media(max-width:620px){.pl213-guia{padding:12px}.pl213-guia ol{gap:4px 7px}.pl213-guia .pl213-opcoes .fx-btn{min-height:42px}.pl213-guia summary{padding:5px 0}}
