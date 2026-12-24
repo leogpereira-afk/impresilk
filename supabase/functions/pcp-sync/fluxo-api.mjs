@@ -1,3 +1,4 @@
+import {catalogo} from './estrutura.mjs';
 // Adaptador privado do piloto. Não altera fichas de origem, estoque ou ERP.
 import {exigir,vazio,perfil,recalcular,aplicar,visao} from './fluxo.mjs';
 import {validarJpeg,podeLer} from './pranchas.mjs';
@@ -6,6 +7,45 @@ export async function digest(v){
  const hash=await crypto.subtle.digest('SHA-256',typeof v==='string'?enc.encode(v):v);
  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
 }
+// Recebe a projeção de pessoasRH. Não deduz identidade por nome, apelido ou slug.
+// O catálogo serve para planejar. A escala e os acessos têm validação própria.
+export function equipesAtivas208(config,pessoas){
+ const equipes=config?.performancePCP?.equipes;
+ if(!Array.isArray(equipes)||!Array.isArray(pessoas))return [];
+ const idRH=x=>typeof x==='string'&&/^\d{6}$/.test(x);
+ const unicos=itens=>{
+  const vistos=new Map();
+  for(const item of itens){
+   if(typeof item?.id!=='string')continue;
+   const id=item.id.trim();
+   vistos.set(id,vistos.has(id)?null:item);
+  }
+  return vistos;
+ };
+ // Um registro inativo com o mesmo ID também torna a chave ambígua.
+ const rh=unicos(pessoas),porId=unicos(equipes),resultado=[];
+ for(const e of equipes){
+  if(e?.ativo!==true||typeof e.id!=='string'||!e.id||e.id.length>150||porId.get(e.id)!==e||
+     e.id.startsWith('cenario-Equipe-')||typeof e.nome!=='string'||!e.nome.trim()||e.nome.length>60||
+     !Array.isArray(e.membros))continue;
+  const membros=new Set(),repetidos=new Set();
+  for(const m of e.membros){
+   if(!m||typeof m!=='object'||Array.isArray(m)||(m.ativo!==undefined&&m.ativo!==true))continue;
+   const id=m.chave??m.pessoaId;
+   if(!idRH(id)||(m.pessoaId!=null&&m.pessoaId!==id))continue;
+   const p=rh.get(id);
+   if(p?.ativo!==true||p.id!==id)continue;
+   if(membros.has(id))repetidos.add(id);
+   membros.add(id);
+  }
+  const ids=[...membros].filter(id=>!repetidos.has(id));
+  if(!ids.length)continue;
+  resultado.push({id:e.id,nome:e.nome.trim(),pessoas:ids,
+   ...(ids.includes(e.liderPadraoId)?{liderPadraoId:e.liderPadraoId}:{})});
+ }
+ return resultado;
+}
+
 const ticket=()=>crypto.randomUUID()+crypto.randomUUID();
 const arr=x=>Array.isArray(x)?x:[];
 function linha(res){exigir(!res.error,'Não foi possível validar os dados de origem.',503);return res.data}
@@ -17,23 +57,40 @@ async function guardar(db,nova){
 function selecionarPosto(s,id,agora){
  return exigir(s.terminais.find(t=>t.id===id&&!t.revogado&&t.ate>agora),'Este terminal precisa de autorização da gestão.',403);
 }
-const camposExternos=['pessoas','maquinas','veiculos','pedidos','equipes','evidencias','fontes','janelas'];
+const camposExternos=['baseProdutos209','pessoas','maquinas','veiculos','pedidos','equipes','evidencias','fontes','janelas','equipesPlano208','financeiro208'];
 export function pessoasRH(rows,piloto=false){
  return rows.filter(g=>typeof g.idPessoa==='string'&&/^\d{6}$/.test(g.idPessoa)).map(g=>({
   id:g.idPessoa,nome:String(g.nome||''),ativo:(!piloto||g.empresa==='Impresilk'&&!rows.some(a=>arr(a.idPessoaAnteriores).includes(g.idPessoa)))&&!!g.nome&&!g.idPessoaBloqueado&&!g.dataDesligamento&&['ativo','experiencia','direcao','aviso'].includes(g.statusId)
    &&rows.filter(a=>a.idPessoa===g.idPessoa).length===1
  }));
 }
+// Somente a consulta de planejamento recebe os dados extras. A descrição original
+// continua identificando a peça no posto. A data isolada não define a saída.
+const rotulo208=(v,n)=>typeof v==='string'&&v.length<=n&&!/[\u0000-\u001f\u007f]/.test(v)?v.trim():'';
+export function contextoItem208(g,i){
+ const a=g.instalacao||{},d=rotulo208(a.data,10),hora=rotulo208(a.hora,5),periodo=rotulo208(a.periodo,20);
+ const alternativas=arr(i.alternativas).filter(a=>Number.isSafeInteger(a?.linha)&&a.linha>0).map(a=>({produto:rotulo208(a.produto,120),modelo:rotulo208(a.modelo,120),linha:a.linha})).filter(a=>a.produto&&a.modelo);
+ return {...(alternativas.length?{alternativas}:{}),...(i.motivoVinculo?{motivoVinculo:rotulo208(i.motivoVinculo,150)||'Item em revisão'}:{}),produto:rotulo208(i.produto,120),modelo:rotulo208(i.modelo,120),medidas:rotulo208(i.medidas,80),
+  servico:rotulo208(g.servico,160),tipo:['interno','externo'].includes(g.tipo)?g.tipo:'',
+  temEquipe:typeof g.temEquipe==='boolean'?g.temEquipe:null,
+  data:/^20\d\d-\d\d-\d\d$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d?d:'',
+  periodo:['Manhã','Tarde','Dia inteiro','Horário'].includes(periodo)?periodo:'',
+  hora:/^([01]\d|2[0-3]):[0-5]\d$/.test(hora)&&hora!=='00:00'?hora:''};
+}
 export function ficha(origem,empresa){
  const g=origem.registro;
  const itens=arr(g.itens).map(i=>({id:String(i.uid||i.id||i.item||''),nome:String(i.descricao||'Item'),qtd:Number(i.qtde)}));
+ if(origem.erpId)for(const [j,item] of itens.entries())item.contexto=contextoItem208(g,g.itens[j]);
  const bloqueada=!itens.length||!itens.every(i=>i.id&&Number.isSafeInteger(i.qtd)&&i.qtd>0)||new Set(itens.map(i=>i.id)).size!==itens.length;
- return {id:origem.id,origemId:origem.id,...(origem.erpId?{erpId:origem.erpId,categoria:origem.categoria}:{}),empresa,numero:String(g.numero||''),cliente:String(g.cliente||''),prazo:String(g.prazoCombinado||g.previsaoEntrega||'').slice(0,10),itens,bloqueada:bloqueada||!g.numero||!!g.arquivadaEm||!!g.finalizadaEm||/cancel/i.test(String(g.statusERP))};
+ const opcoesOrigem=arr(g.opcoesOrigem).map(x=>({produto:rotulo208(x.produto,120),modelo:rotulo208(x.modelo,120)})).filter(x=>x.produto&&x.modelo);
+ return {...(opcoesOrigem.length?{opcoesOrigem}:{}),id:origem.id,origemId:origem.id,...(origem.erpId?{erpId:origem.erpId,categoria:origem.categoria}:{}),empresa,numero:String(g.numero||''),cliente:String(g.cliente||''),prazo:String(g.prazoCombinado||g.previsaoEntrega||'').slice(0,10),itens,bloqueada:bloqueada||!g.numero||!!g.arquivadaEm||!!g.finalizadaEm||/cancel/i.test(String(g.statusERP))};
 }
 // JSONB pode devolver propriedades em ordem diferente sem alterar o serviço.
+const opcoesDaLinha=i=>JSON.stringify((i.contexto?.alternativas||[]).map(x=>[x.linha,x.produto,x.modelo]).sort());
 export function mesmaFicha(p,o){
  return !!p&&!p.bloqueada&&p.origemId===o.origemId&&p.erpId===o.erpId&&p.categoria===o.categoria&&p.empresa===o.empresa&&p.numero===o.numero&&p.cliente===o.cliente&&p.prazo===o.prazo&&
-  p.itens.length===o.itens.length&&p.itens.every((i,k)=>i.id===o.itens[k].id&&i.nome===o.itens[k].nome&&i.qtd===o.itens[k].qtd);
+  p.itens.length===o.itens.length&&p.itens.every((i,k)=>i.id===o.itens[k].id&&i.nome===o.itens[k].nome&&i.qtd===o.itens[k].qtd&&(!o.itens[k].contexto||opcoesDaLinha(i)===opcoesDaLinha(o.itens[k])&&
+   ['produto','modelo','servico','tipo','medidas','motivoVinculo'].every(ch=>i.contexto?.[ch]===o.itens[k].contexto[ch])))&&JSON.stringify((p.opcoesOrigem||[]).map(v=>[v.produto,v.modelo]).sort())===JSON.stringify((o.opcoesOrigem||[]).map(v=>[v.produto,v.modelo]).sort());
 }
 // O número do ativo vincula os dois cadastros. A lista de modelos delimita o piloto.
 const impressoras=['Roland SG-540','MyPrinter Z4 1801','Ampla Targa XT 3216','Baysoon BN-1602Li UV','NovaJet GTW2513'];
@@ -51,18 +108,19 @@ export function maquinasPiloto(ativos,patrimonio){
   return [{...a,uso}];
  });
 }
-async function carregar(s,{sb,rh,cfg,fontes,piloto},agora){
+async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamento){
  // Vínculos de origem validados no piloto por ID, nunca um número ou nome aproximado.
  const escopo=fontes[s.empresa]||{};
  const ids=Object.keys(escopo.ordens||{});
  s.janelas=Array.isArray(escopo.turnos)&&escopo.turnos.length&&escopo.turnos.every(t=>Number.isSafeInteger(t.inicio)&&Number.isSafeInteger(t.fim)&&t.inicio>=0&&t.fim>t.inicio)?escopo.turnos:null;
  const [pessoas,config,ativos,patrimonio,origens]=await Promise.all([
-  rh(),piloto?null:cfg(),sb.from('painel_registros').select('id,registro->>tipo,registro->>nome,registro->especificacao->>lugares,registro->>status').eq('colecao','ativo').in('registro->>tipo',['maquina','veiculo']),
+  rh(),piloto?(planejamento?Promise.resolve().then(()=>cfg?.()).catch(()=>null):null):cfg(),sb.from('painel_registros').select('id,registro->>tipo,registro->>nome,registro->especificacao->>lugares,registro->>status').eq('colecao','ativo').in('registro->>tipo',['maquina','veiculo']),
   piloto?sb.from('painel_registros').select('origem:registro->>origemAtivoId,setor:registro->>setorSigla,situacao:registro->>situacao').eq('colecao','patrimonio'):{data:[]},
-  piloto?sb.rpc('pcp_fluxo_candidatas'):ids.length?sb.from('pcp_registros').select('id,registro').eq('colecao','os').eq('apagado',false).in('id',ids):{data:[]}
+  piloto?sb.rpc(produtos209?'pcp_fluxo_candidatas209':'pcp_fluxo_candidatas'):ids.length?sb.from('pcp_registros').select('id,registro').eq('colecao','os').eq('apagado',false).in('id',ids):{data:[]}
  ]);
  s.pessoas=pessoasRH(pessoas,piloto).filter(p=>!piloto||p.ativo).map(p=>({...p,habilitado:s.qualificacoes.some(a=>a.pessoaId===p.id&&a.recurso==='campo'&&a.ate>agora)}));
- s.equipes=arr(config?.performancePCP?.equipes).filter(e=>e.ativo!==false).map(e=>({id:e.id,nome:e.nome,pessoas:arr(e.membros).map(m=>String(m.pessoaId||m.chave)).filter(id=>s.pessoas.some(p=>p.id===id&&p.ativo))}));
+ if(piloto)s.equipesPlano208=equipesAtivas208(config,s.pessoas).map(e=>({...e,incompleta:e.pessoas.length!==config.performancePCP.equipes.find(x=>x?.id===e.id).membros.length}));
+ s.equipes=piloto?[]:arr(config?.performancePCP?.equipes).filter(e=>e.ativo!==false).map(e=>({id:e.id,nome:e.nome,pessoas:arr(e.membros).map(m=>String(m.pessoaId||m.chave)).filter(id=>s.pessoas.some(p=>p.id===id&&p.ativo))}));
  const recursos=(piloto?maquinasPiloto(linha(ativos),linha(patrimonio)):linha(ativos)).map(g=>{
   const r=arr(s.recursos).find(a=>a.id===g.id);
   return {id:g.id,nome:g.nome,classe:g.tipo,...(piloto?{uso:g.uso}:{}),lugares:Number(g.lugares)||0,disponivel:r?.disponivel===true,setores:r?.setores||[]};
@@ -87,7 +145,7 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto},agora){
    if(existe)s.evidencias.push({id:e.id,tipo:e.tipo,nome:e.tipo+' · '+e.visitaId,osId:o.id,visitaId:e.visitaId});
   }
  }
- s.fontes=piloto?{em:Date.parse(fonte.em),ordens:rows.length,origem:'PCP / Mubi · adesivos e lonas'}:{em:agora,ordens:rows.length,esperadas:ids.length,origem:'PCP / Mubi • ordens validadas para o piloto'};
+ s.fontes=piloto?{em:Date.parse(fonte.em),ordens:rows.length,origem:produtos209?'PCP / Mubi · por produto e modelo':'PCP / Mubi · adesivos e lonas, um item'}:{em:agora,ordens:rows.length,esperadas:ids.length,origem:'PCP / Mubi • ordens validadas para o piloto'};
  recalcular(s,agora);
 }
 export function contaPessoal(cracha,papeis,contas,agora){
@@ -107,9 +165,13 @@ async function identificar(s,b,dep,agora){
   if(dep.piloto){
    const papeis=linha(await sb.from('acesso_papel').select('conta_id,login').eq('sistema','pcp').eq('papel',cracha.papel).eq('ativo',true));
    const contas=papeis.length?linha(await sb.from('acesso_conta').select('id,usuario,tipo,id_pessoa,ativo,valido_ate').in('id',papeis.map(p=>p.conta_id))):[];
-   return {user:contaPessoal(cracha,papeis,contas,agora)};
+   const user=contaPessoal(cracha,papeis,contas,agora);
+   // Apenas a identidade pessoal validada e indicada no ambiente deste servidor.
+   const indicado=dep.planejadorId??globalThis.Deno?.env?.get?.('PCP_PLANEJADOR_ID');
+   user.planejaTambem=empresa==='impresilk'&&user.papel==='admin'&&user.id===indicado;
+   return {user};
   }
-  return {user:cracha};
+  return {user:{...cracha,planejaTambem:false}};
  }
  const terminal=selecionarPosto(s,b.terminal,agora);
  const tabela=()=>sb.from('pcp_fluxo_postos');
@@ -145,6 +207,8 @@ export async function atenderFluxo(b,dep){
  const tab=()=>sb.from('pcp_fluxo');
  const row=linha(await tab().select('estado,revisao').eq('empresa',empresa).maybeSingle());
  const s=row?.estado||vazio(empresa);
+ // Configurar a estrutura não deve persistir recálculos originados pela leitura.
+ const original=b.op==='executar'&&String(b.cmd?.tipo).startsWith('estrutura.')?structuredClone(s):null;
  if(dep.piloto){
   exigir(empresa==='impresilk'&&(!row||s.piloto===true),'Verifique a configuração do piloto.',409);
   s.piloto=true;
@@ -153,8 +217,20 @@ export async function atenderFluxo(b,dep){
  if(b.terminal&&b.op==='identificar')s.pessoas=pessoasRH(await dep.rh(),dep.piloto);
  const auth=await identificar(s,b,dep,agora);
  if(auth.resposta)return auth.resposta;
- await carregar(s,dep,agora);
+ if(b.op==='mapa'){
+  exigir(dep.piloto&&!auth.terminal&&auth.user?.id,'Acesso pessoal necessário.',403);
+  const cat=catalogo(s);
+  return {versao:s.estrutura?.ativa?.versao||0,mapa:cat.setores.filter(k=>k.mapa&&k.ativo)
+   .sort((a,b)=>a.ordem-b.ordem).map(({id,nome,grupo,tipo,descricao,cor,icone,apelido})=>
+    ({id,nome,area:grupo,tipo:tipo==='fila'?'Fila':'Setor',descricao,cor,icone,apelido}))};
+ }
+ await carregar(s,dep,agora,!auth.terminal&&['admin','pcp'].includes(auth.user?.papel));
  const ctx=perfil(s,auth.user,agora,auth.terminal);
+ if(dep.piloto&&dep.produtos209&&!auth.terminal&&(ctx.pcp||ctx.gestao)){
+  const base=linha(await sb.rpc('pcp_fluxo_catalogo209'));
+  exigir(Array.isArray(base)&&base.length>0,'Não foi possível carregar o catálogo privado. Atualize o quadro.',503);
+  s.baseProdutos209=base;
+ }
  if(b.op==='ler')return visao(s,ctx);
  const bucket=sb.storage.from('pcp-fluxo-privado');
  if(b.op==='imagem'){
@@ -179,7 +255,8 @@ export async function atenderFluxo(b,dep){
  }
  const novo=aplicar(s,cmd,ctx);
  if(arquivo&&novo.pranchas.some(p=>p.blobId===cmd.blobId))linha(await bucket.upload(empresa+'/'+cmd.blobId,arquivo,{contentType:'image/jpeg',upsert:false}));
- const persistido={...novo};for(const k of camposExternos)delete persistido[k];
+ const persistido=original?{...original,piloto:novo.piloto,estrutura:novo.estrutura,versao:novo.versao,
+  eventos:novo.eventos,historico:novo.historico}:{...novo};for(const k of camposExternos)delete persistido[k];
  const dados={empresa,revisao:novo.versao,estado:persistido,atualizado_em:new Date(agora).toISOString()};
  if(auth.terminal){
   const salvo=linha(await sb.rpc('pcp_fluxo_salvar_posto',{p_empresa:empresa,p_terminal:auth.terminal.id,p_pessoa:ctx.id,p_sessao:auth.sessao,p_versao_posto:auth.versao,p_versao:s.versao,p_estado:persistido}));

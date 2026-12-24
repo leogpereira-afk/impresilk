@@ -239,3 +239,11 @@ O dono pediu “eu quero que ele abre assim” indicando o Quadro por setor, com
 ## D-031 · 23/12/2026 · Caminho por serviço e avanço no posto
 
 O dono confirmou “novajet e a uv plana , novacut magic e a lser co2” e “a de brindes e a DTF UV E METALIQUE FIBRA”. Pediu que “a pessoa pode aperta o botao ou entao arrastar” e que o PCP considere que “a lona de la ela pode ir pra serralheria” ou terminar no setor, com opções de acabamento, retirada e instalação. Fonte no chat do PCP. Registro por codex na preparação da v207. Complementa D-030. No posto habilitado, soltar no próximo destino equivale à aprovação da etapa pelo botão. A reprogramação do PCP e a troca de máquina continuam separadas da conclusão. A escolha do caminho por item preserva as alçadas de layout e a conferência. Destinos fora de D-027 ficam em programação. Ver docs/2026-12-23-consulta-equipe.md.
+
+## D-034 · 23/12/2026 · Central de configurações e planejamento pessoal
+
+O dono confirmou “o pcp e eu no caso , rodar prompt” depois de solicitar setores, processos, modelos de card e máquinas editáveis. Fonte no chat do PCP. Registro por codex. A revisão local v209 concentra o cadastro e permite que a conta pessoal da gestão expressamente indicada no servidor também planeje. O vínculo ativo com RH continua obrigatório. A função adicional não se estende a outros administradores ou postos. Configurar não libera execução, não altera as O.S. anteriores e não substitui o cadastro de origem. Mantidas D-029, D-030 e D-031 e a delimitação do piloto. A execução deste desenvolvimento não autoriza publicar, migrar ou mudar permissões de produção.
+
+## D-035 · 24/12/2026 · Catálogo de produtos vinculado às O.S.
+
+O dono autorizou “pode subir esse catálogo completo no pcp e integrar com o mubi pra quando eu abrir a os já puxar os produtos com os roteiros certos e deixar tudo editável nas configurações”. Fonte no chat do PCP. Registro por codex. Publicação da central de configuração e da consulta privada por item no fluxo v209. Complementa D-034 e amplia a carteira de planejamento de D-027, preservando postos, autorizações, aprovação das artes e confirmação da produção. O catálogo é uma referência interna da empresa. Conferir docs/planos/2026-12-24-catalogo.md.

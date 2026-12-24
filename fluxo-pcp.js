@@ -90,6 +90,7 @@ async function imagem(id){
 }
 function aceitar(x){
  const entrada=!ui.ctx;
+ if(ui.s?.revisao209!==x.s?.revisao209)caminho=null;
  ui.ctx=x.ctx;ui.s=x.s;uid=x.ctx.id;
  if(entrada)recuperarEnvio();
  if(!by(x.s.os,osId).id)osId=(x.s.os.find(o=>!o.encerrada&&x.s.tarefas.some(t=>t.osId===o.id&&!['cancelada','concluida'].includes(t.estado)))||x.s.os.find(o=>!o.encerrada)||x.s.os[0])?.id||'';
@@ -117,7 +118,7 @@ async function executar(c){
   if(ui.ctx.posto&&!by(ui.s.tarefas,tid).id)rota='quadro';
   if(c.tipo==='os.abrir'){osId=ui.s.os.find(x=>x.origemId===c.pedidoId)?.id;rota='roteiro'}
   if(!c.tipo.startsWith('jpg.')&&!c.tipo.startsWith('visita.'))render();
-  aviso(demo?'Confirmado nesta simulação.':'Alteração confirmada.');return x;
+  aviso(demo?'Confirmado nesta simulação.':/^(kit|saida|compra|recurso208)\./.test(c.tipo)?'Plano salvo. Nenhuma baixa operacional.':'Alteração confirmada.');return x;
  }catch(e){
   if(stamp===geracao&&ui.ctx?.posto&&['finalizar','retrabalho'].includes(c.tipo)&&(e.name==='TypeError'||e.name==='TimeoutError'||!navigator.onLine)&&!fila.length){
    fila.push(cmd);guardarEnvio(cmd);render();throw Error('Aguardando envio. Mantenha este posto aberto até a confirmação.');
@@ -128,10 +129,12 @@ async function executar(c){
 }
 function avisarRevisao(){const a=raiz.querySelector('.fx-sync');if(a)a.hidden=false}
 function abrir(vista,id=osId,tarefa=''){
+ if(osId!==id){marcado='';caminho=null}
  rota=vista;osId=id;tid=tarefa;visitaId=vista==='visitas'?tarefa:'';previa=[];escolha='';verId='';
  render();raiz.scrollTop=0;
 }
 function limpar(){
+ cfg209=null;
  window.PCPPranchas?.limpar?.();
  if(fila.length)guardarEnvio(fila[0]);
  caminho=null;marcado='';arrastando='';abaAjuste='pessoas';geracao++;ui.s=null;ui.ctx=null;ocupado=false;fila=[];uid='';sessao='';tid='';osId='';escolha='';previa=[];ramo='';filaSetor='';selecionado='';verId='';filtro='';visitaId='';atraso=false;
@@ -145,8 +148,15 @@ function login(){
 }
 // A ordem visual não cria destinos de movimentação nem libera postos.
 const colunasFixas=['impressao','serralheria','router','acabamento','uv','pintura','acm','acrilicos','corpo','montagem-letras','eletrica','letras','portas','compras','suprimentos','recebimento','expedicao','instalacao','externo','triagem','entrega','projetos','medicao','terceiro'];
-const setoresDoQuadro=s=>[...(s.destinosQuadro||s.setores),...(s.catalogoCaminhos?.filas||[])].map(k=>s.piloto&&['router','uv'].includes(k.id)?{...k,nome:k.id==='router'?'Corte':'Brindes'}:k);
-const postoMaquina=m=>m.uso==='corte'?'router':m.uso==='brindes'?'uv':'impressao';
+const setoresDoQuadroOriginais=s=>[...(s.destinosQuadro||s.setores),...(s.catalogoCaminhos?.filas||[])].map(k=>s.piloto&&['router','uv'].includes(k.id)?{...k,nome:k.id==='router'?'Corte':'Brindes'}:k);
+function setoresDoQuadro(s){
+ const orig= setoresDoQuadroOriginais(s);
+ if(!s.ordem209)return orig;
+ const ativas=s.ordem209.map(x=>({...by(orig,x.id),...x,...(!by(orig,x.id).id?{planejamento:true}:{})}));
+ return ativas.concat(orig.filter(x=>!by(ativas,x.id).id&&s.tarefas.some(t=>t.setorId===x.id)));
+}
+const filas209=s=>s.filas209||s.maquinas;
+const postoMaquina=m=>m.prevista&&m.setorPrevisto?m.setorPrevisto:m.uso==='corte'?'router':m.uso==='brindes'?'uv':'impressao';
 // Apelidos de exibição. O vínculo e as movimentações continuam pelo ID do ativo.
 const rotulosFila=new Map([
  ['novajet gtw2513','NovaJet · UV plana'],
@@ -159,11 +169,15 @@ const nomeFila=m=>rotuloFila(m)||m.nome;
 const identificarMaquina=m=>rotuloFila(m)?nomeFila(m)+' · '+m.nome:m.nome;
 const comRotulo=m=>({...m,nome:identificarMaquina(m)});
 function filaCompativel(t,m){
- if(!m.id||!ui.s.piloto)return true;
+ if(!m.id)return true;
+ if(m.indisponivel)return false;
+ if(t.largura&&m.largura&&t.largura>m.largura)return false;
+ if(!ui.s.piloto)return true;
  if(postoMaquina(m)!==t.setorId)return false;
- if(t.usoRecurso==='recorte')return m.uso==='recorte';
+ if(t.setorId.startsWith('cfg-'))return m.prevista&&t.usoRecurso===m.uso;
  if(['corte','brindes'].includes(m.uso))return true;
- return (t.movimentos?.[0]?.origem||t.setorId)===(m.uso==='recorte'?'acabamento':'impressao');
+ const recorte=t.usoRecurso==='recorte'||t.usoImpressao==='recorte'||t.movimentos?.[0]?.origem==='acabamento';
+ return m.uso===(recorte?'recorte':'impressao');
 }
 const localDoCartao=(s,id)=>by(setoresDoQuadro(s),id).nome||'Setor';
 function movel(t){
@@ -173,7 +187,7 @@ function movel(t){
 }
 function maquinasDoSetor(s,id){
  if(!id)return [];
- return s.maquinas.filter(m=>s.piloto?postoMaquina(m)===id:m.setores.includes(id))
+ return filas209(s).filter(m=>s.piloto?postoMaquina(m)===id:m.setores.includes(id))
   .map(m=>({...m,disponivel:m.disponivel&&m.setores.includes(id)}));
 }
 function operadores(t,m){
@@ -181,9 +195,24 @@ function operadores(t,m){
  return s.pessoas.filter(p=>p.ativo&&s.qualificacoes.some(q=>q.recurso===m.id&&q.pessoaId===p.id&&(!q.ate||q.ate>ctx.agora))&&
   (s.operadoresQuadro||s.acessos||[]).some(a=>a.pessoaId===p.id&&a.setorId===t.setorId&&a.executar&&(!a.ate||a.ate>ctx.agora)&&(!a.maquinaId||a.maquinaId===m.id)&&(!a.tarefaId||a.tarefaId===t.id)&&!a.equipeId));
 }
+function botaoMaquina(t){
+ return btn(t.maquinaPlanejadaId?'Rever máquina':t.maquinaId?'Trocar máquina':'Escolher máquina','fila-maquina',t.id,'fx-soft');
+}
+function podeAlocar(t,m){
+ return !!(m.id&&!m.confirmar&&!m.indisponivel&&m.disponivel&&m.setores.includes(t.setorId)&&
+  !['corte','brindes'].includes(m.uso)&&operadores(t,m).length);
+}
 function dadosMaquina(t,destino){
  if(destino==='')return '<p>O cartão volta para A distribuir e fica sem operador.</p>';
  const m=by(maquinasDoSetor(ui.s,t.setorId),destino);
+ if(ui.s.planoMaquinas&&m.id&&filaCompativel(t,m)&&!podeAlocar(t,m)){
+  const motivo=m.confirmar?'Dados técnicos a confirmar.':['corte','brindes'].includes(m.uso)?'Setor em programação.':!m.disponivel?'Máquina sem liberação.':'Sem operador habilitado.';
+  return '<p class="fx-note">'+motivo+' O cartão ficará na fila planejada. A execução continua bloqueada.</p>'+
+   '<input type="hidden" name="planejar" value="sim">'+
+   (t.maquinaId||t.pessoaId?chk('desalocar','Retirar a máquina e o operador atuais para replanejar.'):'')+
+   (m.uso==='recorte'&&t.usoRecurso!=='recorte'?chk('recorte','Confirmo o recorte e a revisão do JPG.'):'')+
+   chk('compatibilidade','Conferi o destino planejado.');
+ }
  if(!m.disponivel)return '<p>Escolha uma máquina disponível.</p>';
  if(['corte','brindes'].includes(m.uso))return '<p>Fila de planejamento de '+h(localDoCartao(ui.s,t.setorId))+'. O cartão fica em espera até a liberação do posto.</p>'+chk('compatibilidade','Conferi a máquina, as medidas e o material.');
  const aptos=operadores(t,m);
@@ -199,14 +228,15 @@ function atualizarDestino(f){
  f.querySelector('[type=submit]').disabled=alocar?(d==='-'||!!d&&!f.elements.compatibilidade):!d;
 }
 function escolher(t,destino='',alocar=false){
- if(!movel(t)||!['quadro','carteira'].includes(rota)||ocupado||atraso)return aviso('Atualize o quadro para conferir este cartão.');
+ if(!t.id||!movel(t)||!(['quadro','carteira'].includes(rota)||alocar&&rota==='tarefa'&&tid===t.id&&ramo!=='setores')||ocupado||atraso)return aviso('Atualize o quadro para conferir este cartão.');
  const {s}=ui,o=by(s.os,t.osId);
+ if(rota!=='tarefa'&&(rota==='quadro'&&osId!==t.osId||filaSetor&&filaSetor!==t.setorId||filtro&&t.estado!==filtro))return aviso('Escolha um cartão visível.');
  if(alocar&&t.conferencia)return;
  const op=alocar?'distribuir':'mover';
- const lista=alocar?[{id:'',nome:'A distribuir'},...maquinasDoSetor(s,t.setorId).filter(m=>m.disponivel&&filaCompativel(t,m))].filter(m=>m.id!==(t.maquinaId||'')).map(comRotulo):setoresDoQuadro(s).filter(g=>!g.planejamento&&g.id!==t.setorId);
+ const lista=alocar?[{id:'',nome:'A distribuir'},...maquinasDoSetor(s,t.setorId).filter(m=>(m.disponivel||s.planoMaquinas)&&filaCompativel(t,m))].filter(m=>m.id!==maquinaFila(t)||s.planoMaquinas&&m.id&&!t.pessoaId&&podeAlocar(t,m)).map(m=>m.id&&maquinaFila(t)===m.id?{...m,nome:'Confirmar operador · '+nomeFila(m)}:comRotulo(m)):setoresDoQuadro(s).filter(g=>!g.planejamento&&g.id!==t.setorId);
  if(alocar&&!lista.length)return aviso('Nenhuma máquina compatível liberada. Confira Configurações.');
  if(destino!=='-'&&destino&&!by(lista,destino).id)return aviso('Este destino não está disponível.');
- const de=alocar?by(s.maquinas,t.maquinaId).nome||'A distribuir':localDoCartao(s,t.setorId);
+ const de=alocar?by(filas209(s),maquinaFila(t)).nome||'A distribuir':localDoCartao(s,t.setorId);
  const seletor='<select name="destino"><option value="'+(alocar?'-':'')+'">Escolher destino</option>'+options(lista,destino)+'</select>';
  modal('<small>O.S. '+h(o.numero)+' · '+h(de)+'</small><h2>'+h(t.nome)+'</h2>'+
   forms(op,campo(alocar?'Máquina de destino':'Setor de destino',seletor)+'<div data-efeito></div><div role="alert" class="fx-move-error"></div>'+sub('Confirmar mudança'),t.id));
@@ -217,13 +247,14 @@ async function confirmarMover(f,tipo,id,v){
  const {s}=ui,t=by(s.tarefas,id),alerta=f.querySelector('[role=alert]'),botao=f.querySelector('[type=submit]');
  if(ocupado)return;
  if(atraso||Number(f.dataset.rev)!==s.versao||!t.id||!movel(t)||t.setorId!==f.dataset.origem){alerta.textContent='O quadro mudou. Feche e atualize os dados.';return}
+ if(v.planejar&&(t.maquinaId||t.pessoaId)&&!v.desalocar){alerta.textContent='Confirme a retirada da alocação anterior.';return}
  if(f.elements.recorte&&!v.recorte){alerta.textContent='Confirme a operação de recorte.';return}
  if(tipo==='distribuir'&&v.destino&&((f.elements.pessoaId&&!v.pessoaId)||!v.compatibilidade)){alerta.textContent='Selecione o operador e confirme a compatibilidade da máquina.';return}
  botao.disabled=true;
  const filtroAntes=filtro,setorAntes=filaSetor;
  filtro='';if(tipo==='mover')filaSetor='';
  try{
-  await executar({tipo,id,osId:t.osId,origem:t.setorId,destino:v.destino,anterior:t.maquinaId||'',pessoaId:v.pessoaId||'',compatibilidade:!!v.compatibilidade,recorte:!!v.recorte});
+  await executar({tipo,id,osId:t.osId,origem:t.setorId,destino:v.destino,anterior:maquinaFila(t),...(v.planejar?{planejar:true,desalocar:!!v.desalocar}:{}),pessoaId:v.pessoaId||'',compatibilidade:!!v.compatibilidade,recorte:!!v.recorte});
   fechar();marcado=tipo==='distribuir'?'':id;
   const el=Array.from(conteudo.querySelectorAll('[data-cartao]')).find(el=>el.dataset.cartao===id);
   if(el){el.scrollIntoView({block:'nearest',inline:'nearest'});el.querySelector('.fx-card').focus({preventScroll:true})}
@@ -241,23 +272,65 @@ function alvoArraste(e){
  if(!col||!t.id||ocupado||atraso||ui.s.versao!==versaoArraste)return;
  if(ui.ctx.posto)return podeAvancar(t)&&col.dataset.avanco===proxima(t)?col:null;
  if(!movel(t)||col.hasAttribute('data-avanco'))return;
- if(col.hasAttribute('data-maquina'))return !t.conferencia&&filaCompativel(t,by(ui.s.maquinas,col.dataset.maquina))&&col.dataset.maquina!==(t.maquinaId||'')?col:null;
+ if(col.hasAttribute('data-maquina'))return !t.conferencia&&filaCompativel(t,by(filas209(ui.s),col.dataset.maquina))&&col.dataset.maquina!==maquinaFila(t)?col:null;
  return col.dataset.destino!==t.setorId?col:null;
 }
 
 function candidatas(s){
- return (s.pedidos||[]).filter(p=>!p.bloqueada&&p.itens?.length===1&&!s.os.some(o=>o.origemId===p.origemId));
+ return (s.pedidos||[]).filter(p=>!p.bloqueada&&(s.produtos209?p.itens?.length>0:p.itens?.length===1)&&!s.os.some(o=>o.origemId===p.origemId));
 }
 function seletorSetor(s){
  return '<select data-setor aria-label="Filtrar setor"><option value="">Todos os setores</option>'+options(setoresDoQuadro(s),filaSetor)+'</select>';
 }
+
+function orientacao208(o,i){
+ const x=i?.contexto||{};
+ const externo=x.tipo==='externo',interno=x.tipo==='interno';
+ const veicular=externo&&o.categoria==='ADESIVOS'&&/automotiv|envelopamento|plotagem|veicul/.test(normalizar([x.produto,x.modelo,i.nome,x.servico].join(' ')));
+ const medicao=!x.medidas||/^0[.,]0*1\s*[x×]\s*0[.,]0*1$/i.test(x.medidas);
+ const agendado=[x.data&&dataCurta(x.data),x.periodo,x.hora].filter(Boolean).join(' · ');
+ return {externo,interno,veicular,medicao,agendado,
+  destino:interno?'Retirada no balcão':externo?(veicular?'Instalação sugerida':'Serviço externo'):'Saída a definir'};
+}
+function produto208(o,i,curto=false){
+ const x=i.contexto||{},d=orientacao208(o,i);
+ const produto=x.produto||i.nome||o.categoria||'Produto a confirmar';
+ const saida=o.caminhos?.find(a=>a.itemId===i.id)?.saida;
+ const rotulo=({instalacao:'Instalação planejada',retirada:'Retirada planejada',entrega:'Entrega sem instalação',pronto:'Pronto no setor'})[saida]||d.destino;
+ return '<div class="fx-produto208"><b>'+h(i.qtd)+' un. · '+h(produto)+'</b>'+
+ (x.modelo?'<span>'+h(x.modelo)+'</span>':'')+
+ (i.vinculo209&&curto?(i.vinculo209.id?tag('Roteiro · '+i.vinculo209.id,'mint'):tag('A definir pelo PCP','gold')):'')+
+ (x.servico?'<span>'+h(x.servico)+'</span>':'')+
+ (!curto&&x.produto&&x.produto!==i.nome?'<span>Descrição da ficha · '+h(i.nome)+'</span>':'')+
+ (!curto?'<span>Medidas · '+(d.medicao?'A confirmar':h(x.medidas))+'</span>':'')+
+ '<div class="fx-row">'+tag(rotulo,d.interno?'mint':'blue')+
+ (d.externo&&x.temEquipe!=null?tag(x.temEquipe?'Equipe na origem':'Sem equipe na origem',x.temEquipe?'mint':'gold'):'')+'</div>'+
+ (d.agendado?'<small>Agenda do PCP · '+h(d.agendado)+(x.data&&x.data<dia()?' · Data passada, confira o atendimento':'')+'</small>':'')+'</div>';
+}
+function escalaPrevista208(s,ctx,selecionada,itemId,gravada=false){
+ const lista=s.equipesPlano208||[],e=by(lista,selecionada);
+ const semEquipe=!lista.length;
+ return '<section class="fx-prev208" data-vinculo208="'+h(itemId)+'">'+
+  (semEquipe?'<p class="fx-reason">Equipes indisponíveis. Confira o cadastro ativo e os vínculos do RH.</p>':
+  campo(gravada?'Equipe prevista no roteiro':'Equipe prevista · sem reserva','<select data-time208 '+(gravada&&!ctx.pcp?'disabled':'')+'><option value="">A definir</option>'+options(lista,selecionada)+'</select>')+
+  '<p class="fx-muted" data-integrantes208>'+h(e.id?e.pessoas.map(id=>by(s.pessoas,id).nome).filter(Boolean).join(' · ')+(e.incompleta?' · Conferir composição no RH':''):selecionada?'Equipe indisponível. Reveja o vínculo.':'Selecione para ver os integrantes disponíveis no RH.')+'</p>')+
+  (gravada?(ctx.pcp&&!semEquipe?btn('Salvar equipe prevista','vincular208',itemId,'fx-soft'):'')+btn('Ver programação','nav','saidas','fx-link'):'')+
+  '<small>'+(ctx.gestao?'Prévia da gestão. O PCP salva o vínculo.':'Planejamento do item. A escala depende da programação de saída.')+'</small></section>';
+}
+function dadosCartao208(s,t){
+ const o=by(s.os,t.osId),i=by(o.itens,t.itemId),r=o.caminhos?.find(x=>x.itemId===t.itemId);
+ if(!i.id||!s.planejamento208)return '';
+ return '<small>'+h([i.contexto?.produto||i.nome,i.contexto?.modelo].filter(Boolean).join(' · '))+'</small>'+
+  (t.saida&&['entrega','instalacao'].includes(t.saida)?tag(by(s.equipesPlano208,r?.equipePlanoId).nome||'Equipe a definir',r?.equipePlanoId?'blue':'gold'):'');
+}
+
 function painelEntrada(s,ctx){
  if(filaSetor)return quadro([],null);
  const disponiveis=candidatas(s);
- const itens=disponiveis.map(p=>'<article class="fx-card fx-pedido"><div class="fx-row fx-between"><small>O.S. '+h(p.numero)+'</small>'+tag('A planejar','gold')+'</div><strong>'+h(p.cliente)+'</strong><div>'+h(p.itens[0].qtd)+' un. · '+h(p.itens[0].nome)+'</div><div class="fx-row fx-between fx-clock"><span>Prazo '+h(dataCurta(p.prazo))+'</span>'+(ctx.pcp?btn('Planejar','os.abrir',p.id,'fx-soft'):ctx.gestao&&s.catalogoCaminhos?btn('Ver caminhos','prever-caminho',p.id,'fx-soft'):'')+'</div></article>').join('');
- const ordem=colunasFixas;
+ const itens=disponiveis.map(p=>'<article class="fx-card fx-pedido"><div class="fx-row fx-between"><small>O.S. '+h(p.numero)+'</small>'+tag('A planejar','gold')+'</div><strong>'+h(p.cliente)+'</strong>'+p.itens.map(i=>produto208(p,i,true)).join('')+'<div class="fx-row fx-between fx-clock"><span>Prazo '+h(dataCurta(p.prazo))+'</span>'+(ctx.pcp?btn('Planejar','os.abrir',p.id,'fx-soft'):ctx.gestao&&s.catalogoCaminhos?btn('Ver caminhos','prever-caminho',p.id,'fx-soft'):'')+'</div></article>').join('');
+ const ordem=s.ordem209?.map(k=>k.id)||colunasFixas;
  const etapas=setoresDoQuadro(s).filter(k=>ordem.includes(k.id)).sort((a,b)=>ordem.indexOf(a.id)-ordem.indexOf(b.id)).map(k=>'<section class="fx-col"><div class="fx-lane fx-row fx-between">'+btn(k.nome,'setor',k.id,'fx-link')+tag(0)+'</div>'+
-  (['impressao','router','uv'].includes(k.id)?'<div class="fx-mini">'+maquinasDoSetor(s,k.id).map(m=>'<button type="button" class="fx-btn fx-link" data-fx="abrir-maquina" data-key="'+h(m.id)+'"><b>'+h(nomeFila(m))+'</b>'+tag(m.disponivel?'Ver fila':'Sem liberação',m.disponivel?'mint':'gray')+'</button>').join('')+'</div>':avisoVazio(by(s.setores,k.id).id?'Nenhum cartão neste setor.':'Planejamento · sem cartões'))+'</section>').join('');
+  (['impressao','router','uv'].includes(k.id)||maquinasDoSetor(s,k.id).length?'<div class="fx-mini">'+maquinasDoSetor(s,k.id).map(m=>'<button type="button" class="fx-btn fx-link" data-fx="abrir-maquina" data-key="'+h(m.id)+'"><b>'+h(nomeFila(m))+'</b>'+tag(m.disponivel?'Ver fila':'Sem liberação',m.disponivel?'mint':'gray')+'</button>').join('')+'</div>':avisoVazio(by(s.setores,k.id).id?'Nenhum cartão neste setor.':'Planejamento · sem cartões'))+'</section>').join('');
  return '<div class="fx-hero"><div><small>CARTEIRA DE PRODUÇÃO</small><h2>Ordens de serviço</h2><p>Pedidos disponíveis para o PCP planejar</p></div><div class="fx-progress"><strong>'+disponiveis.length+'</strong> a planejar</div></div>'+
  barra('Setores e máquinas',seletorSetor(s))+'<div class="fx-trilhos"><section class="fx-col"><div class="fx-lane fx-row fx-between"><b>A planejar</b>'+tag(disponiveis.length)+'</div>'+ (itens||avisoVazio('Nenhum pedido disponível.'))+'</section>'+etapas+'</div>';
 }
@@ -265,21 +338,25 @@ function filaDaMaquina(ts,maquinas){
  const {s}=ui;
  const daFila=ts.filter(t=>!['concluida','cancelada'].includes(t.estado));
  const selecionavel=t=>movel(t)&&!t.conferencia;
- const t=daFila.find(t=>t.id===marcado&&selecionavel(t))||daFila.find(t=>!t.maquinaId&&selecionavel(t))||daFila.find(selecionavel);
- marcado=t?.id||'';
  const exibir=daFila.filter(c=>!filtro||c.estado===filtro);
+ const t=exibir.find(t=>t.id===marcado&&selecionavel(t));
+ marcado=t?.id||'';
  const colunas=[{id:'',nome:'A distribuir',disponivel:true},...maquinas];
- for(const t of daFila)if(t.maquinaId&&!colunas.some(m=>m.id===t.maquinaId))colunas.push({id:t.maquinaId,nome:by(s.maquinas,t.maquinaId).nome||'Máquina fora do cadastro',disponivel:false});
+ for(const t of daFila){
+  const id=maquinaFila(t);
+  if(id&&!colunas.some(m=>m.id===id))colunas.push({id,nome:by(s.maquinas,id).nome||'Máquina fora do cadastro',disponivel:false,ausente:true});
+ }
  const lanes=colunas.map(m=>{
-  const lista=exibir.filter(x=>!x.conferencia&&(x.maquinaId||'')===m.id).sort((a,b)=>Number(!!b.prioridade)-Number(!!a.prioridade)||(a.filaMaquina||a.tempo.inicio||Infinity)-(b.filaMaquina||b.tempo.inicio||Infinity));
-  const compativel=m.disponivel&&t&&filaCompativel(t,m)&&m.id!==(t.maquinaId||'')&&(!m.largura||!t.largura||t.largura<=m.largura);
+  const lista=exibir.filter(x=>!x.conferencia&&maquinaFila(x)===m.id).sort((a,b)=>Number(!!b.prioridade)-Number(!!a.prioridade)||(a.filaMaquina||a.tempo.inicio||Infinity)-(b.filaMaquina||b.tempo.inicio||Infinity));
+  const aceita=!m.ausente&&!m.indisponivel&&(m.disponivel||s.planoMaquinas);
+  const compativel=aceita&&t&&filaCompativel(t,m)&&m.id!==maquinaFila(t);
   const nomeM=rotuloFila(m)||m.nome.replace(/ (SG-540|Z4 1801|XT 3216|BN-1602Li UV|GTW2513)$/i,'');
   const modelo=rotuloFila(m)?m.nome:m.nome.slice(nomeM.length).trim();
   const titulo='<div class="fx-row fx-between fx-lane"><b><i></i>'+h(nomeM)+'</b>'+tag(lista.length)+'</div><small class="fx-mlabel">'+h(modelo||(m.uso==='recorte'?'Plotter de recorte':m.uso==='corte'?'Corte · Programação':'')||(m.id?'Fila da máquina':'Sem máquina atribuída'))+'</small>';
   const soltar=compativel?'<div class="fx-soltar"><b>Soltar aqui</b>'+btn(m.id?'Escolher '+nomeM:'Retirar da máquina','atribuir-fila',m.id,'fx-primary')+'</div>':'';
-  const bloqueio=!m.disponivel?'<div class="fx-parada">'+tag('Indisponível','red')+'<strong>Sem liberação</strong><p>Aguardando liberação da máquina para este setor.</p></div>':'';
-  return '<section data-fila-id="'+h(m.id)+'" class="fx-col fx-maquina'+(!m.disponivel?' fx-travada':'')+'" '+(m.disponivel?'data-maquina="'+h(m.id)+'"':'')+'>'+titulo+bloqueio+
-   lista.map(x=>cartao(x)).join('')+soltar+'<small class="fx-rodape-fila">'+(!m.disponivel?'Fila bloqueada':lista.length?lista.length+(m.id?' na fila':' a distribuir'):'Fila livre')+'</small></section>';
+  const bloqueio=!m.disponivel?'<div class="fx-aviso-fila">'+tag(m.indisponivel?'Bloqueada':m.prevista?'Prevista':m.confirmar?'A confirmar':aceita?'Só planejamento':'Indisponível','gold')+'<small>Sem liberação para executar</small></div>':'';
+  return '<section data-fila-id="'+h(m.id)+'" class="fx-col fx-maquina'+(!m.disponivel?' fx-travada':'')+'" '+(aceita?'data-maquina="'+h(m.id)+'"':'')+'>'+titulo+bloqueio+
+   lista.map(x=>cartao(x)).join('')+soltar+'<small class="fx-rodape-fila">'+(!aceita?'Fila bloqueada':lista.length?lista.length+(m.id?' na fila':' a distribuir'):'Fila vazia')+'</small></section>';
  }).join('');
  const checagens=exibir.filter(x=>x.conferencia);
  const filaConferencia=checagens.length?'<section class="fx-col"><div class="fx-lane fx-between fx-row"><b>Conferência</b>'+tag(checagens.length)+'</div>'+checagens.map(x=>cartao(x)).join('')+'</section>':'';
@@ -288,29 +365,52 @@ function filaDaMaquina(ts,maquinas){
  const nomeSetor=localDoCartao(s,filaSetor);
  const atalhos=maquinas.length>4?'<div class="fx-atalhos">'+[colunas[0],...maquinas].map(m=>btn(nomeFila(m),'ir-fila',m.id,'fx-soft')).join('')+'</div>':'';
  return '<div class="fx-maquinas"><div class="fx-row fx-between"><div><small>ORDENS DE SERVIÇO　/　PRODUÇÃO</small><h1>'+h(nomeSetor)+'</h1></div>'+btn('Voltar ao quadro','retornar-fila')+'</div>'+
- '<p>'+exibir.length+(exibir.length===1?' cartão na fila':' cartões na fila')+' · Arraste para uma máquina ou selecione o cartão e escolha o destino.</p>'+
- destaque+atalhos+'<div class="fx-trilhos">'+lanes+filaConferencia+'</div><p class="fx-muted">Confira material, largura, perfil do arquivo e operador antes de confirmar.</p></div>';
+ '<p>'+(rota==='quadro'&&osId?'O.S. '+h(by(s.os,osId).numero):'Todas as O.S.')+' · '+exibir.length+(exibir.length===1?' cartão na fila':' cartões na fila')+' · Arraste para uma máquina ou selecione o cartão e escolha o destino.</p>'+
+ (filtro?btn('Limpar filtro','filtro','','fx-soft'):'')+destaque+atalhos+'<div class="fx-trilhos">'+lanes+filaConferencia+'</div><p class="fx-muted">Confira material, largura, perfil do arquivo e operador antes de confirmar.</p></div>';
 }
 
 function shell(){
+ window.addEventListener('beforeunload',e=>{if(cfg209?.sujo){e.preventDefault();e.returnValue=''}});
  raiz=document.createElement('div');raiz.className='fx';raiz.hidden=true;
  raiz.innerHTML='<div class="fx-view"></div><div role="status" class="fx-aviso" hidden></div><dialog></dialog>';
  document.body.append(raiz);conteudo=raiz.firstChild;
- raiz.addEventListener('click',ev=>{const el=ev.target.closest('[data-fx]');if(el){ev.preventDefault();acao(el.dataset.fx,el.dataset.key,el).catch(e=>aviso(e.message))}});
+ raiz.addEventListener('click',ev=>{const b=ev.target.closest('[data-cfg]');
+  if(b){ev.preventDefault();agirCfg209(b.dataset.cfg,b.dataset.ref,b.dataset.extra).catch(e=>aviso(e.message));return}
+  const el=ev.target.closest('[data-fx]');if(el){
+   ev.preventDefault();
+   const ir=()=>acao(el.dataset.fx,el.dataset.key,el).catch(e=>aviso(e.message));
+   if(cfg209?.sujo&&!['fechar-dialogo'].includes(el.dataset.fx))return permitirSaida209(ir);
+   ir();
+  }});
  raiz.addEventListener('submit',ev=>{if(ev.target.matches('[data-form]')){ev.preventDefault();enviar(ev.target).catch(e=>aviso(e.message))}});
  raiz.addEventListener('input',ev=>{
+  if(ev.target.matches('[data-especificar]'))return lerEspecificacao(ev.target);
   if(!mostraMapa()||!ev.target.matches('[data-busca-setores]'))return;
   const lista=raiz.querySelector('[data-lista-setores]');if(lista)lista.innerHTML=mapaSetores(ev.target.value);
  });
  raiz.addEventListener('change',ev=>{const el=ev.target;
+  if(el.matches('[data-especificar]'))return lerEspecificacao(el);
   if(el.matches('form[data-form=mover] select[name=destino],form[data-form=distribuir] select[name=destino]'))atualizarDestino(el.form);
   if(el.matches('[name=ativo]')&&ui.s.piloto){
    const m=by(ui.s.maquinas,el.value);el.form.elements.disponivel.checked=!!m.disponivel;el.form.elements.setores.checked=!!m.setores?.includes(postoMaquina(m));
   }
-  if(el.matches('[data-order]')){filtro='';filaSetor='';abrir('quadro',el.value)}
+  if(el.matches('[data-time208]')){
+   const equipe=by(ui.s.equipesPlano208,el.value),box=el.closest('[data-vinculo208]');
+   if(caminho&&box.dataset.vinculo208===caminho.itemId&&!box.querySelector('[data-fx="vincular208"]'))caminho.equipePlanoId=el.value;
+   box.querySelector('[data-integrantes208]').textContent=equipe.id?equipe.pessoas.map(k=>by(ui.s.pessoas,k).nome).filter(Boolean).join(' · ')+(equipe.incompleta?' · Conferir composição no RH':''):'Equipe a definir.';
+   return;
+  }
+  if(el.matches('[data-order]')){marcado='';caminho=null;filtro='';filaSetor='';abrir(noPlano208()?rota:'quadro',el.value)}
+  if(el.matches('[data-exp] select[name=equipeId]'))ajustarMembros208(el.closest('[data-exp]'));
+  if(el.matches('[data-opcao-mubi]')&&caminho){
+   const o=by(rota==='prever-caminho'?candidatas(ui.s):ui.s.os,caminho.osId);
+   const i=by(o.itens,caminho.itemId);
+   if(!i.id||!confirm('Substituir a sequência deste item pela ficha escolhida? O vínculo será registrado como manual ao gravar.')){render();return}
+   aplicarReferencia209(i,el.value);render();return;
+  }
   if(el.matches('[data-item]')){escolha=el.value;previa=[];render()}
   if(el.matches('[data-user]')){verId=el.value;render()}
-  if(el.matches('[data-setor]')){filaSetor=el.value;marcado='';filtro='';render()}
+  if(el.matches('[data-setor]')){filaSetor=el.value;marcado='';render()}
  });
  raiz.addEventListener('dragstart',e=>{
   const a=e.target.closest('.fx-card[draggable=true]');if(!a)return;
@@ -360,7 +460,7 @@ async function abrirFluxo(posto){
  if(!terminal?.terminal||!terminal.prova)terminal=null;
  if(posto){login();return}
  conteudo.innerHTML=avisoVazio('Consultando setores e permissões…');
- try{await ler();if(mostraMapa()&&mapaDaEquipe()&&location.hash==='#setores')rota='setores';else if(!ui.ctx.pcp&&!ui.ctx.gestao)rota='pranchas';render()}
+ try{await ler();if(mostraMapa()&&location.hash==='#setores')rota='setores';else if(!ui.ctx.pcp&&!ui.ctx.gestao)rota='pranchas';else if(location.hash==='#catalogo'&&ui.s.produtos209){if(podeCfg()){abrirCentral209();cfg209.grupo='fichas'}else rota='biblioteca'}else if(location.hash==='#ordens-mubi')rota='nova';render()}
  catch(e){conteudo.innerHTML='<div class="fx-login">'+painel('<h2>Fluxo por setor</h2><p>'+h(e.message)+'</p>'+btn('Tentar novamente','reiniciar')+btn('Voltar ao PCP','sair'))+'</div>'}
 }
 // Catálogo apenas de leitura. Não alimenta permissões, roteiros, postos ou seletores de operação.
@@ -409,8 +509,7 @@ const normalizar=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''
 const aliasSetor={pcp:'pcp',portas:'acm',instalacao:'instalação de placas',uv:'digital',suprimentos:'estoque',letras:'montagem interna',impressao:'digital impressora',arte:'layout',router:'corte',qualidade:'controle',projetos:'técnicos',financeiro:'administrativo'};
 function recursosMapa(id){
  const uso=id==='router'?'corte':id;
- if(!['impressao','recorte','corte','brindes'].includes(uso))return [];
- return ui.s.maquinas.filter(m=>m.uso===uso&&m.setores.includes(postoMaquina(m))).map(comRotulo);
+ return filas209(ui.s).filter(m=>(m.prevista?m.setorPrevisto===id:m.uso===uso)&&(ui.s.planoMaquinas||m.setores.includes(postoMaquina(m)))).map(comRotulo);
 }
 function setoresPiloto(s){
  return s.setores.filter(k=>['impressao','acabamento'].includes(k.id)).map(k=>k.id);
@@ -422,76 +521,104 @@ function tarefasMapa(s){
 function mapaSetores(busca='',equipe=mapaDaEquipe()){
  const {s}=ui;
  const q=normalizar(busca),grupos=new Map(),abertas=equipe?[]:tarefasMapa(s),ids=equipe?[]:setoresPiloto(s);
- for(const k of mapaEmpresa){
+ for(const k of mapaAtual()){
   const recursos=equipe?[]:recursosMapa(k.id);
-  if(!normalizar([k.nome,k.area,aliasSetor[k.id],...recursos.map(m=>m.nome)].join(' ')).includes(q))continue;
+  if(!normalizar([k.nome,k.apelido,k.area,aliasSetor[k.id],...recursos.map(m=>m.nome)].join(' ')).includes(q))continue;
   if(!grupos.has(k.area))grupos.set(k.area,[]);
   const piloto=ids.includes(k.id),ts=abertas.filter(t=>t.setorId===k.id);
   const prontas=ts.filter(t=>t.estado==='fila').length,pend=ts.filter(t=>['espera','retrabalho'].includes(t.estado));
   const alerta=pend.length,maior=Math.max(0,...pend.map(t=>t.tempo?.espera||0));
   const legenda=!piloto?k.tipo+' · Só consulta':alerta?alerta+' em espera ou retrabalho'+(maior?' · '+tempo(maior):''):prontas?prontas+' na fila':ts.length?'Etapas previstas':'Piloto · Fila vazia';
   grupos.get(k.area).push('<button type="button" class="fx-unidade'+(alerta?' fx-pendente':piloto?' fx-livre':'')+'" data-fx="mapa-setor" data-key="'+h(k.id)+'">'+
-   '<span class="fx-unidade-top"><b>'+h(k.nome)+'</b>'+(piloto?'<span aria-label="'+ts.length+' cartões">'+ts.length+'</span>':'')+'</span>'+
+   '<span class="fx-unidade-top"><b>'+(k.cor?'<i style="display:inline-block;width:10px;height:10px;margin-right:6px;border-radius:4px;background:'+h(k.cor)+'"></i>':'')+h([k.icone,k.nome].filter(Boolean).join(' '))+'</b>'+(piloto?'<span aria-label="'+ts.length+' cartões">'+ts.length+'</span>':'')+'</span>'+
    '<span class="fx-unidade-sub">'+h(legenda)+(recursos.length?' · '+recursos.length+' máq.':'')+'</span></button>');
  }
  return [...grupos].map(([nome,b],i)=>'<section class="fx-grupo fx-grupo-'+i%6+'"><h3>'+h(nome)+' <small>'+b.length+'</small></h3><div class="fx-unidades">'+b.join('')+'</div></section>').join('')||avisoVazio('Nenhum setor encontrado. Tente outra palavra.');
 }
 function setoresTela(equipe=mapaDaEquipe()){
  if(equipe)return '<section class="fx-mapa-top"><div><small>IMPRESILK &nbsp; / &nbsp; EQUIPE</small><h2>Setores e filas de trabalho</h2><p>Veja o que cada área faz. As tarefas ficam na sua tela de trabalho.</p></div>'+
-  '<div class="fx-mapa-totais">'+linha('Setores',mapaEmpresa.filter(k=>k.tipo==='Setor').length)+linha('Filas de apoio',mapaEmpresa.filter(k=>k.tipo==='Fila').length)+'</div></section>'+
+  '<div class="fx-mapa-totais">'+linha('Setores',mapaAtual().filter(k=>k.tipo==='Setor').length)+linha('Filas de apoio',mapaAtual().filter(k=>k.tipo==='Fila').length)+'</div></section>'+
   '<div class="fx-row fx-between fx-mapa-tools"><input data-busca-setores type="search" aria-label="Buscar setor ou fila" placeholder="Buscar setor ou fila" autocomplete="off">'+tag('Só consulta')+'</div>'+
-  '<div data-lista-setores>'+mapaSetores('',true)+'</div><p class="fx-muted">Estrutura de 23/12/2026 · Organograma Vivo, Patrimônio e processos do PCP.</p>';
+  '<div data-lista-setores>'+mapaSetores('',true)+'</div><p class="fx-muted">Estrutura de referência · Organograma Vivo, Patrimônio e processos do PCP.</p>';
  const {s}=ui;
  const ativos=tarefasMapa(s);
  return '<section class="fx-mapa-top"><div><small>IMPRESILK &nbsp; / &nbsp; VISÃO GERAL</small><h2>Setores e filas de trabalho</h2><p>O piloto acompanha Impressão e Acabamento. As demais áreas estão disponíveis para consulta.</p></div>'+
-  '<div class="fx-mapa-totais">'+linha('Setores',mapaEmpresa.filter(k=>k.tipo==='Setor').length)+linha('Filas de apoio',mapaEmpresa.filter(k=>k.tipo==='Fila').length)+linha('Etapas do piloto',ativos.length)+linha('Em espera',ativos.filter(t=>t.estado==='espera').length)+'</div></section>'+
+  '<div class="fx-mapa-totais">'+linha('Setores',mapaAtual().filter(k=>k.tipo==='Setor').length)+linha('Filas de apoio',mapaAtual().filter(k=>k.tipo==='Fila').length)+linha('Etapas do piloto',ativos.length)+linha('Em espera',ativos.filter(t=>t.estado==='espera').length)+'</div></section>'+
   '<div class="fx-row fx-between fx-mapa-tools"><input data-busca-setores type="search" aria-label="Buscar setor ou máquina" placeholder="Buscar setor ou máquina" autocomplete="off">'+
-  '<span class="fx-muted">Escolha um cartão para abrir os detalhes.</span></div>'+
-  '<div data-lista-setores>'+mapaSetores()+'</div><p class="fx-muted">Estrutura de 23/12/2026 · Organograma Vivo, Patrimônio e processos do PCP. A contagem inclui apenas etapas abertas no piloto.</p>';
+  (podeCfg()?'<div class="fx-row">'+bc209('Gerenciar estrutura','grupo','setores')+novoBtn209('setores')+novoBtn209('fila')+'</div>':'<span class="fx-muted">Escolha um cartão para abrir os detalhes.</span>')+'</div>'+
+  '<div data-lista-setores>'+mapaSetores()+'</div><p class="fx-muted">Estrutura de referência · Organograma Vivo, Patrimônio e processos do PCP. A contagem inclui apenas etapas abertas no piloto.</p>';
 }
 function detalheEquipe(id){
- const k=by(mapaEmpresa,id);
+ const k=by(mapaAtual(),id);
  return k.id?painel('<small>'+h(k.area)+' · '+h(k.tipo)+'</small>'+barra(k.nome,btn('Todos os setores','nav','setores','fx-soft'))+tag('Só consulta')+'<p>'+h(k.descricao)+'</p>'):setoresTela(true);
 }
 function filaDaEmpresa(){
  if(mapaDaEquipe())return detalheEquipe(filaSetor);
- const {s}=ui,k=by(mapaEmpresa,filaSetor);
+ const {s}=ui,k=by(mapaAtual(),filaSetor);
  if(!k.id)return setoresTela();
  const ms=recursosMapa(k.id),ativo=setoresPiloto(s).includes(k.id);
  const ts=tarefasMapa(s).filter(t=>t.setorId===k.id);
  return painel('<small>'+h(k.area)+' · '+h(k.tipo)+'</small>'+barra(k.nome,btn('Todos os setores','nav','setores','fx-soft'))+
-  tag(ativo?'Piloto':'Só consulta',ativo?'mint':'gray')+'<p>'+h(k.descricao)+'</p>'+
+  gerenciarSetor209(k.id)+tag(ativo?'Piloto':'Só consulta',ativo?'mint':'gray')+'<p>'+h(k.descricao)+'</p>'+
   (!ativo?'<p class="fx-muted">Esta área está fora do piloto. As O.S. e os tempos de espera dessa fila ainda não são medidos neste quadro.</p>':''))+
-  (ms.length?painel(barra(k.id==='recorte'?'Máquinas de recorte vinculadas à Impressão':k.id==='impressao'?'Impressoras vinculadas':'Máquinas vinculadas')+'<div class="fx-row">'+ms.map(m=>tag(m.nome+' · '+(m.disponivel?'Disponível':'Sem liberação'),m.disponivel?'mint':'gray')).join('')+'</div>'):'')+
+  (ms.length?painel(barra(s.planoMaquinas?'Máquinas do setor':k.id==='recorte'?'Máquinas de recorte vinculadas à Impressão':k.id==='impressao'?'Impressoras vinculadas':'Máquinas vinculadas')+'<div class="fx-row">'+ms.map(m=>s.planoMaquinas?btn(nomeFila(m)+' · '+(m.indisponivel?'Bloqueada':m.prevista?'Prevista':m.disponivel&&m.setores.includes(postoMaquina(m))?'Ver fila':'Só planejamento'),'abrir-maquina',m.id,'fx-soft'):tag(m.nome+' · '+(m.disponivel?'Disponível':'Sem liberação'),m.disponivel?'mint':'gray')).join('')+'</div>'):'')+
   (ativo?(ts.length?barra('Etapas abertas',tag(ts.length))+'<div class="fx-grid">'+ts.map(t=>cartao(t)).join('')+'</div>':avisoVazio('Fila vazia. Nenhuma etapa aberta neste setor.')):'');
 }
+const abasPlano208=[['central','Central'],['biblioteca','Biblioteca'],['compras','Compras'],['kits','Lotes e montagem'],['recursos','Recursos'],['saidas','Saídas e instalação']];
+const permitePlano208=(s,c)=>!!(s?.planejamento208&&!c?.posto&&(c?.pcp||c?.gestao));
+const noPlano208=()=>abasPlano208.some(([k])=>rota===k);
 function barraTitulo(){
  const {ctx,s}=ui;
  let menu=ctx.posto?[['quadro','Meu posto']]:ctx.pcp||ctx.gestao?[['quadro','Quadro'],['carteira','Todas as O.S.'],['roteiro','Roteiro'],['pranchas','JPGs e aprovação'],['materiais','Suprimentos'],['visitas','Instalação'],['metricas','Indicadores'],['historico','Histórico']]:[['pranchas','Aprovações']];
  if(mostraMapa())menu.push(['setores','Setores']);
  if(s.piloto)menu=menu.filter(([v])=>!['materiais','visitas'].includes(v));
+ if(permitePlano208(s,ctx))menu.splice(3,0,['central','Planejamento']);
  return '<header class="fx-head"><div class="fx-wrap fx-row fx-between"><div class="fx-brand">impresilk <b>PCP</b></div><div class="fx-row">'+
- (demo?tag('Demonstração • dados fictícios','gold')+btn('Perfis','perfis'):s.piloto?tag('Piloto • Impressão e Acabamento','blue'):'')+ '<b>'+h(ctx.nome)+'</b>'+(ctx.gestao?btn('⚙ Configurações','nav','acessos',rota==='acessos'?'fx-selected':''):'')+btn('Atualizar','atualizar')+btn(ctx.posto?'Trocar ID':'Sair','sair')+'</div></div></header>'+
+ (demo?tag('Demonstração • dados fictícios','gold')+btn('Perfis','perfis'):s.piloto?tag('Piloto • Impressão e Acabamento','blue'):'')+ '<b>'+h(ctx.nome)+'</b>'+(podeCfg()?(cfg209?'':bc209('Configurações do sistema','inicio')):ctx.gestao?btn('⚙ Configurações','nav','acessos',rota==='acessos'?'fx-selected':''):'')+btn('Atualizar','atualizar')+btn(ctx.posto?'Trocar ID':'Sair','sair')+'</div></div></header>'+
  '<div class="fx-wrap"><div class="fx-sync" hidden>O quadro mudou. '+btn('Recarregar os dados','atualizar')+'</div>'+
  (fila.length?'<div class="fx-sync">Aguardando envio nesta sessão. '+btn('Tentar enviar','reenviar')+btn('Rever sem reenviar','desfazer-envio')+'</div>':'')+
- '<div class="fx-top fx-between fx-row"><div><small>PRODUÇÃO &nbsp; / &nbsp; '+h(ctx.funcao)+'</small><h1>'+(ctx.posto?'Meu trabalho':rota==='acessos'?'Configurações':'Fluxo por setor')+'</h1></div>'+
- (rota==='acessos'?btn('Voltar ao quadro','nav','quadro','fx-primary'):ctx.posto?'':'<div class="fx-row">'+(s.os.length?'<select aria-label="Ordem de serviço" data-order>'+options(s.os.map(o=>({id:o.id,nome:'O.S. '+o.numero+'  ·  '+(o.cliente||'Ordem de serviço')})),osId)+'</select>':'')+(ctx.pcp?btn('＋ Planejar O.S.','nova','','fx-primary'):s.piloto&&ctx.gestao?btn('Ver candidatas','nova'):'')+'</div>')+
- '</div><nav class="fx-nav" '+(rota==='acessos'?'hidden':'')+'>'+menu.map(([v,l])=>btn(l,'nav',v,v===rota?'fx-selected':'')).join('')+'</nav><main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
+ '<div class="fx-top fx-between fx-row"><div><small>PRODUÇÃO &nbsp; / &nbsp; '+h(ctx.funcao)+'</small><h1>'+(ctx.posto?'Meu trabalho':rota==='configuracoes'?'Configurações do sistema':rota==='acessos'?'Configurações':'Fluxo por setor')+'</h1></div>'+
+ (rota==='configuracoes'?bc209('← Voltar ao trabalho','voltar'):rota==='acessos'?btn('Voltar ao quadro','nav','quadro','fx-primary'):ctx.posto?'':'<div class="fx-row">'+(s.os.length?'<select aria-label="Ordem de serviço" data-order>'+options(s.os.map(o=>({id:o.id,nome:'O.S. '+o.numero+'  ·  '+(o.cliente||'Ordem de serviço')})),osId)+'</select>':'')+(ctx.pcp?btn('＋ Planejar O.S.','nova','','fx-primary'):s.piloto&&ctx.gestao?btn('Ver candidatas','nova'):'')+'</div>')+
+ '</div><nav class="fx-nav" '+(['configuracoes','acessos'].includes(rota)?'hidden':'')+'>'+menu.map(([v,l])=>btn(l,'nav',v,(v===rota||v==='central'&&noPlano208())?'fx-selected':'')).join('')+'</nav><main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
 }
 function render(){
  if(arrastando)terminarArraste();
  if(rota!=='pranchas')window.PCPPranchas?.limpar?.();
  const {s,ctx}=ui;if(!s)return;
  conteudo.innerHTML=barraTitulo();
+ const menu=conteudo.querySelector('.fx-nav'),atual=menu?.querySelector?.('.fx-selected');
+ if(atual&&menu.clientWidth&&menu.scrollWidth>menu.clientWidth)menu.scrollLeft=Math.max(0,atual.offsetLeft-menu.offsetLeft-(menu.clientWidth-atual.offsetWidth)/2);
  const el=conteudo.querySelector('.fx-main'),o=by(s.os,osId),ts=s.tarefas.filter(t=>t.osId===osId);
  if(atraso)avisarRevisao();
+ if(rota==='configuracoes'&&podeCfg()&&cfg209)return painelCentral209(el);
  if(s.piloto&&['visitas','materiais'].includes(rota))rota='quadro';
  if(mostraMapa()&&rota==='setores'){el.innerHTML=filaSetor?filaDaEmpresa():setoresTela();return}
+ if(noPlano208()&&permitePlano208(s,ctx)){
+  const pagina={central:painelGestao208,biblioteca:biblioteca208,compras:suprir208.tela,kits:painelKits,saidas:painelSaidas208,recursos:painelRecursos208};
+  const novaBiblioteca=rota==='biblioteca'&&s.produtos209;
+  el.innerHTML=(ctx.gestao&&!ctx.pcp?'<p class="fx-muted">Modo de consulta da Gestão. O PCP registra o planejamento.</p>':'')+'<nav aria-label="Planejamento" class="fx-stats fx-plano208">'+abasPlano208.map(([k,l])=>btn(l,'nav',k,k===rota?'fx-primary':'')).join('')+'</nav>'+
+   (rota==='central'&&s.planoMaquinas&&o.id?'<div class="fx-row fx-between fx-plano-atalho"><b>O.S. '+h(o.numero)+' · '+h(o.cliente)+'</b>'+btn('Planejar máquinas e pintura','nav','roteiro','fx-primary')+'</div>':'')+(novaBiblioteca?'<div data-catalogo-leitura></div>':pagina[rota](s,ctx,o));
+  if(novaBiblioteca)catalogoVisual209(el.querySelector('[data-catalogo-leitura]'));
+  if(rota==='saidas')el.querySelectorAll('[data-exp]').forEach(ajustarMembros208);
+  return;
+ }
  if(rota==='acessos'){el.innerHTML=acessos();return}
- if(rota==='nova'){el.innerHTML=nova();return}
+ if(rota==='nova'){
+  el.innerHTML=nova();
+  const q=el.querySelector('[data-filtrar-mubi]');
+  if(q)q.oninput=()=>{
+   const termos=normalizar(q.value).split(/\s+/);let n=0;
+   for(const row of el.querySelectorAll('[data-pedido209]')){
+    const ok=termos.every(t=>normalizar(row.textContent).includes(t));
+    row.style.display=ok?'':'none';if(ok)n++;
+   }
+   el.querySelector('[data-contagem209]').textContent=n+' O.S.';
+  };
+  return
+ }
  if(rota==='prever-caminho'&&ctx.gestao&&s.piloto&&s.catalogoCaminhos){
   const p=by(candidatas(s),tid);
-  el.innerHTML=barra('Prévia de planejamento',btn('Voltar ao quadro','nav','quadro'))+(p.id?planejarCaminho(p,p.itens[0]):avisoVazio('Ordem indisponível. Atualize o quadro.'));
+  el.innerHTML=barra('Prévia de planejamento',btn('Voltar ao quadro','nav','quadro'))+(p.id?previaPedido209(p):avisoVazio('Ordem indisponível. Atualize o quadro.'));
   return;
  }
  if(!ctx.posto&&!o.id&&s.piloto&&(ctx.gestao||ctx.pcp)&&!['metricas','historico'].includes(rota)){
@@ -543,39 +670,58 @@ function quadroPosto(s){
  return (alvos.size?'<p class="fx-aprovacao">Arraste o cartão para o destino indicado ou use o botão no cartão.</p>':'')+
   '<div class="fx-trilhos">'+fontes+destinos+'</div>';
 }
+const maquinaFila=t=>t.maquinaPlanejadaId||t.maquinaId||'';
+function rotuloProduzir(s,t){
+ const id=maquinaFila(t),nome=id?nomeFila(by(filas209(s),id))||'Rever cadastro':'';
+ // Só herdar a tinta quando a relação é direta e sem ambiguidade, dentro do item.
+ const ligadas=t.tipoLetra&&!t.pintura?s.tarefas.filter(u=>u.osId===t.osId&&u.itemId===t.itemId&&u.setorId==='pintura'&&
+  u.estado!=='cancelada'&&!u.conferencia&&(u.dependencias?.includes(t.id)||t.dependencias?.includes(u.id))):[];
+ const tinta=t.pintura||(ligadas.length===1&&ligadas[0].pintura);
+ return [nome?(t.maquinaPlanejadaId?'Planejada · ':'Máquina · ')+nome:'',t.tipoLetra,
+  tinta?'Tinta · '+tinta.tipo+' · '+tinta.cor:t.setorId==='pintura'&&!t.conferencia?'Tinta a definir':''].filter(Boolean).join(' · ');
+}
 function cartao(t,posto=false){
  const {s}=ui,lim=s.limites?.[t.setorId],stale=lim&&t.tempo.espera>lim*3600000;
  const imagens=s.pranchas.filter(p=>p.tarefas.includes(t.id));
  const mover=!posto&&['quadro','carteira'].includes(rota)&&movel(t);
- const emMaquina=mover&&!!filaSetor&&maquinasDoSetor(s,filaSetor).length&&!t.conferencia;
+ const temMaquina=mover&&!t.conferencia&&(!!maquinaFila(t)||maquinasDoSetor(s,t.setorId).length>0);
+ const emMaquina=temMaquina&&filaSetor===t.setorId;
  const avanca=posto&&podeAvancar(t);
- const acoes=avanca?'<div class="fx-move">'+btn(rotuloConclusao(t),'finalizar',t.id,'fx-success fx-avancar')+btn('Retrabalho','retrabalho',t.id,'fx-danger')+'</div>':mover?'<div class="fx-move">'+(emMaquina?btn(t.id===marcado?'Selecionado':'Selecionar','selecionar',t.id,'fx-link')+btn('Máquina','fila-maquina',t.id,'fx-link'):'')+btn('Reprogramar','mover',t.id,'fx-link')+'</div>':'';
- return (mover||avanca?'<div data-cartao="'+h(t.id)+'" class="fx-unidade '+(emMaquina&&t.id===marcado?'fx-marcado':'')+'">':'')+'<button class="fx-card '+(t.prioridade?'urgente':'')+'" data-fx="tarefa" data-key="'+h(t.id)+'" '+(mover||avanca?'draggable="true"':'')+'>'+
+ const acoes=avanca?'<div class="fx-move">'+btn(rotuloConclusao(t),'finalizar',t.id,'fx-success fx-avancar')+btn('Retrabalho','retrabalho',t.id,'fx-danger')+'</div>':mover?'<div class="fx-move">'+(emMaquina?btn(t.id===marcado?'Selecionado':'Selecionar','selecionar',t.id,'fx-link'):'')+(temMaquina?botaoMaquina(t):'')+btn('Reprogramar','mover',t.id,'fx-link')+'</div>':'';
+ const corpo209=(mover||avanca?'<div data-cartao="'+h(t.id)+'" class="fx-unidade '+(emMaquina&&t.id===marcado?'fx-marcado':'')+'">':'')+'<button class="fx-card '+(t.prioridade?'urgente':'')+'" data-fx="tarefa" data-key="'+h(t.id)+'" '+(mover||avanca?'draggable="true"':'')+'>'+
  '<div class="fx-between fx-row"><small>'+h(posto||rota==='carteira'||rota==='setores'||emMaquina?'O.S. '+by(s.os,t.osId).numero+' • '+t.itemId:'ITEM '+t.itemId)+' '+(t.prioridade?' • PRIORIDADE':'')+'</small>'+tag(estados[t.estado],estadosCor[t.estado])+'</div>'+
+ (!posto?dadosCartao208(s,t):'')+
  (t.componente&&t.componente!==localDoCartao(s,t.setorId)?'<small>'+h(t.componente)+'</small>':'')+'<strong>'+h(t.nome)+'</strong><div>'+h(t.qtd)+' un. '+h(t.lote||'')+'</div>'+
- (t.maquinaId?'<div>'+h(nomeFila(by(s.maquinas,t.maquinaId))||'Verificar máquina')+'</div>':'')+
+ (rotuloProduzir(s,t)?'<div class="fx-espec">'+h(rotuloProduzir(s,t))+'</div>':'')+
  (!posto&&t.destino?.length&&t.estado!=='concluida'?'<small>Depois · '+h(t.destino.join(' + '))+'</small>':'')+
+ (!posto&&t.faltasPlano?tag('Suprimentos · '+t.faltasPlano+' a separar no plano','gold'):'')+
  (t.motivo?'<p class="fx-reason">'+h(t.motivo)+'</p>':'')+
  (avanca?'<div class="fx-aprovacao">→ '+h(proxima(t))+'</div>':'')+
  '<div class="fx-row fx-between fx-clock">'+(t.tempo.inicio!=null?'<span>No setor há '+tempo(t.tempo.setor)+'</span>':'<span>Sem entrada</span>')+
  (t.tempo.espera||t.estado==='espera'?tag('Espera há '+tempo(t.tempo.espera),stale?'red':'gold'):'<span>'+imagens.length+' JPG</span>')+'</div></button>'+(mover||avanca?acoes+'</div>':'');
+ return t.modelo209||t.estado209?aplicarModelo209(corpo209,t,t.modelo209,t.estado209):corpo209;
 }
 function quadro(ts,o){
  const {s}=ui;
  const ativas=ts.filter(t=>!['cancelada','concluida'].includes(t.estado));
  const total=ts.filter(t=>t.estado!=='cancelada').length;
  const qtd=total-ativas.length;
- const pares=[['Todas',total,''],['Liberadas',ts.filter(t=>t.estado==='fila').length,'fila'],['Em espera',ts.filter(t=>t.estado==='espera').length,'espera'],['Retrabalho',ts.filter(t=>t.estado==='retrabalho').length,'retrabalho'],['Finalizadas',qtd,'concluida']];
+ let pares=[['Todas',total,''],['Liberadas',ts.filter(t=>t.estado==='fila').length,'fila'],['Em espera',ts.filter(t=>t.estado==='espera').length,'espera'],['Retrabalho',ts.filter(t=>t.estado==='retrabalho').length,'retrabalho'],['Finalizadas',qtd,'concluida']];
+ if(s.estados209){
+  pares=pares.filter(([,n,k])=>!k||n||by(s.estados209,k).visivel!==false)
+    .map(([label,n,k])=>[by(s.estados209,k).nome||label,n,k])
+    .sort((a,b)=>(by(s.estados209,a[2]).ordem||0)-(by(s.estados209,b[2]).ordem||0));
+ }
  const arr=ts.filter(t=>t.estado!=='cancelada'&&(!filtro||t.estado===filtro)&&(!filaSetor||t.setorId===filaSetor)).sort((a,b)=>Number(!!b.prioridade)-Number(!!a.prioridade)||(b.tempo.setor-a.tempo.setor));
  const setores=setoresDoQuadro(s).filter(g=>arr.some(t=>t.setorId===g.id)||(!filtro&&s.piloto&&
-  (filaSetor?filaSetor===g.id:colunasFixas.includes(g.id)||by(s.setores,g.id).id)));
+  (filaSetor?filaSetor===g.id:s.ordem209||colunasFixas.includes(g.id)||by(s.setores,g.id).id)));
  if(s.piloto||o?.caminhos?.length){
   const ordem=[...new Set([...ts.filter(t=>t.estado!=='cancelada').map(t=>t.setorId),...colunasFixas])];
   const pos=k=>ordem.includes(k.id)?ordem.indexOf(k.id):ordem.length;
-  setores.sort((a,b)=>pos(a)-pos(b));
+  if(!s.ordem209)setores.sort((a,b)=>pos(a)-pos(b));
  }
  const maquinas=maquinasDoSetor(s,filaSetor);
- if(maquinas.length)return filaDaMaquina(s.tarefas.filter(t=>t.setorId===filaSetor&&!by(s.os,t.osId).encerrada),maquinas);
+ if(maquinas.length)return filaDaMaquina((o?ts:s.tarefas).filter(t=>t.setorId===filaSetor&&!by(s.os,t.osId).encerrada),maquinas);
  const trilhos=setores.map(g=>{
   const tt=arr.filter(t=>t.setorId===g.id);
   return '<section class="fx-col" '+(g.planejamento?'data-planejamento':'data-destino')+'="'+h(g.id)+'"><div class="fx-lane fx-between fx-row">'+
@@ -610,11 +756,20 @@ function tarefa(t){
  const pode=!consulta&&ctx.posto&&(ctx.executar.includes(t.id)||ctx.conferir.includes(t.id));
  const livre=pode&&podeAvancar(t);
  let info='<small>O.S. '+h(by(s.os,t.osId).numero)+' · '+h(by(by(s.os,t.osId).itens,t.itemId).nome)+' · Prazo '+h(dataCurta(t.prazo))+'</small>'+barra(t.componente?t.componente+' · '+t.nome:t.nome,btn(consulta?'Voltar ao setor':'Voltar ao quadro','voltar'))+
- '<div class="fx-row">'+tag(estados[t.estado],estadosCor[t.estado])+tag('Item '+t.itemId)+' '+tag(t.refazer?'Refazer '+t.refazer+' un.':t.qtd+' un. '+(t.lote||''))+' '+tag(localDoCartao(s,t.setorId),'blue')+'</div>'+
+ '<div class="fx-row">'+tag(t.estado209?.nome||estados[t.estado],estadosCor[t.estado])+tag('Item '+t.itemId)+' '+tag(t.refazer?'Refazer '+t.refazer+' un.':t.qtd+' un. '+(t.lote||''))+' '+tag(localDoCartao(s,t.setorId),'blue')+'</div>'+
+ (t.modelo209?.etiqueta?tag(t.modelo209.etiqueta,'blue'):'')+
+ (t.modelo209?.checklist?'<p class="fx-note">'+h(t.modelo209.checklist)+'</p>':'')+
+ (t.referencia209&&!ctx.posto?'<p class="fx-muted">'+h([
+  t.referencia209.responsavel?'Referência · '+(by(s.pessoas,t.referencia209.responsavel).nome||'Verificar RH'):'',
+  t.referencia209.prazo?t.referencia209.prazo+' min previstos':'',
+  t.referencia209.documento,t.referencia209.liberacao,
+  t.referencia209.opcional?'Opcional no modelo, incluída neste plano':'',
+  t.referencia209.retrabalho?'Retorno previsto · '+t.referencia209.retrabalho:''
+ ].filter(Boolean).join(' · '))+'</p>':'')+
  (t.instrucao?'<p class="fx-note">'+h(t.instrucao)+'</p>':'')+
  '<div class="fx-nums">'+linha('No setor',g.inicio==null?'Aguardando etapa':tempo(g.setor))+linha('Em espera',tempo(g.espera))+linha('Espera total',tempo(g.acumulada))+linha('Entrada',data(g.inicio))+'</div>'+
  (g.util!=null?'<p>Tempo útil no calendário validado · '+tempo(g.util)+'</p>':'')+
- (t.maquinaId?'<p>Máquina · '+h(identificarMaquina(by(s.maquinas,t.maquinaId))||'Verificar máquina')+(t.filaMaquina?' · Alocada em '+h(data(t.filaMaquina)):'')+'</p>':'')+
+ (rotuloProduzir(s,t)?'<p class="fx-espec">'+h(rotuloProduzir(s,t))+(maquinaFila(t)&&t.filaMaquina?' · Alocada em '+h(data(t.filaMaquina)):'')+'</p>':'')+
  (g.semInicio?'<p>Início sem confirmação · '+tempo(g.naFila)+' desde a entrada.</p>':'')+
  '<p class="fx-muted">Tempo trabalhado sem medição. A espera já está incluída na permanência.</p>'+
  (t.motivo?'<p class="fx-note">'+h(t.motivo)+(t.responsavel?' · '+h(t.responsavel):'')+'</p>':'')+
@@ -626,10 +781,15 @@ function tarefa(t){
  const prev=(t.dependencias||[]).map(k=>by(s.tarefas,k));
  info+='<div class="fx-row">'+prev.map(p=>btn((p.estado==='concluida'&&!p.revisar?'✓ ':'Aguarda · ')+(p.componente?p.componente+' / ':'')+p.nome,'tarefa',p.id)).join('')+'</div>';
  if(ctx.pcp&&t.revisar)info+=forms('reaproveitar',campo('Referência do parecer técnico para reaproveitar',input('parecer','','text','required'))+sub('Confirmar reaproveitamento'),t.id);
+ if(s.planoMaquinas&&movel(t)&&!t.conferencia&&(maquinaFila(t)||maquinasDoSetor(s,t.setorId).length))info+=botaoMaquina(t);
+ if(s.planoMaquinas&&ctx.pcp&&movel(t)&&t.setorId==='pintura'&&!t.conferencia&&!by(s.os,t.osId).liberada&&!s.pranchas.some(p=>p.ativa&&p.aprovadas?.includes(t.id)))
+  info+=forms('os.tinta',campo('Tipo de tinta',input('tipoTinta',t.pintura?.tipo||'','text','maxlength="80" required'))+
+   campo('Cor da tinta',input('corTinta',t.pintura?.cor||'','text','maxlength="80" required'))+sub('Salvar tinta'),t.id);
  if(!ctx.pcp||final||!by(s.setores,t.setorId).id)return painel(info);
  const maquinas=t.conferencia?[]:s.maquinas.filter(m=>m.setores.includes(t.setorId)&&m.disponivel&&(!s.piloto||m.uso===(t.usoRecurso||'impressao'))).map(comRotulo);
- let edit=barra('Programar o posto')+forms('atribuir',(t.grupo!=='Instalação'?campo('Pessoa do RH',sel('pessoaId',s.pessoas.filter(p=>p.ativo),t.pessoaId,'Atribuir depois'))+
- (maquinas.length||t.recurso?campo('Máquina',sel('maquinaId',maquinas,selecionado||t.maquinaId,'A distribuir'))+chk('compatibilidade','Material, largura, perfil e máquina conferidos'):'' ):'')+
+ const separado=s.planoMaquinas&&!t.conferencia&&!!(t.maquinaId||t.maquinaPlanejadaId||t.recurso||maquinas.length||t.setorId==='impressao');
+ let edit=barra('Programar o posto')+forms('atribuir',(separado?'<input type="hidden" name="soInstrucoes" value="sim">':(t.grupo!=='Instalação'?campo('Pessoa do RH',sel('pessoaId',s.pessoas.filter(p=>p.ativo),t.pessoaId,'Atribuir depois'))+
+ (maquinas.length||t.recurso?campo('Máquina',sel('maquinaId',maquinas,selecionado||t.maquinaId,'A distribuir'))+chk('compatibilidade','Material, largura, perfil e máquina conferidos'):'' ):''))+
  campo('Instruções do PCP','<textarea name="instrucao" maxlength="600">'+h(t.instrucao)+'</textarea>')+chk('prioridade','Prioridade na fila',t.prioridade)+sub('Salvar programação'),t.id);
  if(t.retrabalho)edit+=forms('corrigir',campo('Tratativa da ocorrência',input('causa','','text','required'))+campo('Origem confirmada',sel('origem',s.tarefas.filter(x=>x.osId===t.osId),'','Em investigação'))+(t.retrabalho.qtd<t.qtd?campo('Posições a refazer',input('unidades','','text','required'))+chk('restanteConferido','Restante do lote conferido'):'')+sub('Liberar correção'),t.id);
  else if(t.corrigido)edit+=btn('Confirmar reinspeção','reconferir',t.id);
@@ -640,8 +800,9 @@ function tarefa(t){
  return '<div class="fx-grid">'+painel(info)+painel(edit)+'</div>';
 }
 function nova(){
- const s=ui.s;return painel(barra('Ordens disponíveis',btn('Cancelar','nav','quadro'))+(s.piloto?'<p>Adesivos e lonas com um item. Escolha o caminho de cada serviço em Roteiro. O Mubi permanece intacto.</p><small>Carteira de '+data(s.fontes.em)+'</small>':'<p>Somente ordens com empresa e origem vinculadas podem entrar. Nenhuma alteração é enviada ao Mubi.</p>')+
- (s.pedidos.filter(p=>(!s.piloto||(!p.bloqueada&&p.itens?.length===1))&&!s.os.some(o=>o.origemId===p.origemId)).map(p=>'<div class="fx-list fx-row fx-between"><b>O.S. '+h(p.numero)+' · '+h(p.cliente)+'</b>'+(s.piloto?'<small>'+h(p.categoria)+' · '+h(p.itens[0].qtd)+' un. · '+h(p.itens[0].nome)+' · Prazo '+h(dataCurta(p.prazo))+'</small>':'')+(!ui.ctx.pcp?'':p.bloqueada?tag('Origem em revisão','gold'):btn('Iniciar planejamento','os.abrir',p.id))+'</div>').join('')||avisoVazio('Nenhuma nova ordem vinculada.')));
+ const s=ui.s;return painel(barra('Ordens disponíveis',btn('Cancelar','nav','quadro'))+(s.piloto?'<p>Ordens em produção com origem e quantidades conferidas. Produtos e modelos aparecem por item. Se faltar uma O.S., verifique se já está no quadro, a quantidade, a identificação do item e se o PCP e o Mubi estão atualizados. O Mubi permanece intacto.</p><small>Carteira de '+data(s.fontes?.em)+'</small>':'<p>Somente ordens com empresa e origem vinculadas podem entrar. Nenhuma alteração é enviada ao Mubi.</p>')+
+ (s.produtos209?'<div class="fx-row">'+campo('Localizar O.S.', '<input type="search" data-filtrar-mubi placeholder="O.S., cliente, produto ou modelo">')+'<b data-contagem209 aria-live="polite">'+candidatas(s).length+' O.S.</b></div>':'')+
+ (s.pedidos.filter(p=>(!s.piloto||(!p.bloqueada&&(s.produtos209?p.itens?.length>0:p.itens?.length===1)))&&!s.os.some(o=>o.origemId===p.origemId)).map(p=>'<div class="fx-list fx-row fx-between" data-pedido209><b>O.S. '+h(p.numero)+' · '+h(p.cliente)+'</b>'+(s.piloto?p.itens.map(i=>produto208(p,i,true)).join('')+'<small>Prazo '+h(dataCurta(p.prazo))+'</small>':'')+(!ui.ctx.pcp?(s.produtos209&&ui.ctx.gestao?btn('Ver caminhos','prever-caminho',p.id,'fx-soft'):''):p.bloqueada?tag('Origem em revisão','gold'):btn('Iniciar planejamento','os.abrir',p.id))+'</div>').join('')||avisoVazio('Nenhuma nova ordem vinculada.')));
 }
 // O PCP escolhe as operações e a saída. Os nomes, quantidades, dependências e
 // conferências salvos vêm do servidor. O modelo sugerido não libera produção.
@@ -651,6 +812,7 @@ const trajetos=[
  ['lona-estrutura','Direto à serralheria',['impressao','serralheria']],
  ['lona-completa','Acabamento e serralheria',['impressao','acabamento','serralheria']],
  ['adesivo','Adesivo com recorte',['impressao','recorte','acabamento']],
+ ['letra-caixa','Letra caixa',['arte','router','corpo','pintura','montagem-letras']],
  ['corte-direto','Só corte',['router']],
  ['corte-montagem','Corte e montagem',['router','letras']],
  ['corte-estrutura','Corte e serralheria',['router','serralheria']],
@@ -664,6 +826,7 @@ function sugestao(o,item){
   return /impress|adesiv/.test(texto)?'fachada':'';
  }
  if(/letra/.test(texto)&&/iluminad|\bled\b/.test(texto))return 'luminoso';
+ if(o.categoria==='LETRA CAIXA'||/letra[s]? caixa/.test(texto))return 'letra-caixa';
  if(/display/.test(texto)&&/adesiv/.test(texto))return 'display';
  if(/lona/.test(texto)&&/compra/.test(texto)&&/perfis|metalon/.test(texto))return 'lona-perfis';
  if(/lona/.test(texto)&&/em paralelo/.test(texto))return 'lona-armada';
@@ -674,11 +837,79 @@ function sugestao(o,item){
  if(/lona|adesivo/.test(texto)||['LONAS','ADESIVOS'].includes(o.categoria))return 'lona-acabamento';
  return '';
 }
+const passoLetra=k=>['corpo','montagem-letras','soldagem','montar-letras','pintura'].includes(k);
+function campoPlano(i,k,rotulo,valor,exemplo){
+ return campo(rotulo,'<input data-especificar="'+k+'" data-indice="'+i+'" maxlength="80" value="'+h(valor||'')+'" placeholder="'+h(exemplo)+'">');
+}
+function detalhePasso(op,i){
+ if(!ui.s.planoMaquinas)return '';
+ const d=caminho.detalhes?.[i]||{};
+ if(op.id==='pintura')return '<div class="fx-dados-passo fx-tintas">'+
+  campoPlano(i,'tipo','Tipo de tinta',d.pintura?.tipo,'Ex. PU fosco')+
+  campoPlano(i,'cor','Cor da tinta',d.pintura?.cor,'Nome ou código da cor')+'</div>';
+ if(!op.uso)return '';
+ const lista=maquinasDoSetor(ui.s,op.setorId).filter(m=>m.uso===op.uso&&!m.indisponivel);
+ const pendente=d.maquina&&!by(lista,d.maquina).id;
+ return '<div class="fx-dados-passo">'+campo('Máquina · '+op.nome,
+  '<select data-indice="'+i+'" data-especificar="maquina"><option value="">A distribuir</option>'+
+  (pendente?'<option selected disabled value="'+h(d.maquina)+'">Rever máquina fora do cadastro</option>':'')+
+  options(lista.map(m=>({...m,nome:nomeFila(m)+(m.prevista?' · Prevista':m.confirmar?' · A confirmar':'')})),d.maquina)+'</select>')+
+  '<small class="fx-muted">'+(!lista.length?'Nenhum equipamento do setor no cadastro.':pendente?'Escolha outra máquina.':'A escolha organiza a fila. A execução exige liberação.')+'</small></div>';
+}
+function lerEspecificacao(el){
+ if(!caminho||!ui.s?.planoMaquinas||!['roteiro','prever-caminho'].includes(rota))return;
+ const i=Number(el.dataset.indice),k=el.dataset.especificar;
+ if(k==='tipoLetra'){caminho.tipoLetra=el.value;return}
+ if(!caminho.passos[i])return;
+ const dd=caminho.detalhes??=[];
+ const d=dd[i]??={passo:caminho.passos[i]};
+ if(k==='maquina'){if(el.value)d.maquina=el.value;else delete d.maquina}
+ if(['cor','tipo'].includes(k))(d.pintura??={})[k]=el.value;
+}
+function comporPlano(c){
+ const resultado={...c,passos:c.passos.slice()};
+ delete resultado.detalhes;delete resultado.tipoLetra;
+ if(!ui.s.planoMaquinas)return resultado;
+ if(c.tipoLetra?.trim()&&c.passos.some(passoLetra))resultado.tipoLetra=c.tipoLetra.trim();
+ const detalhes=c.passos.map((passo,i)=>{
+  const d=c.detalhes?.[i];
+  if(!d)return null;
+  if(passo!==d.passo)throw Error('Revise a ordem das etapas.');
+  if(d.maquina){
+   const op=by(ui.s.catalogoCaminhos.operacoes,passo);
+   if(!maquinasDoSetor(ui.s,op.setorId).some(m=>m.id===d.maquina&&m.uso===op.uso))throw Error('Revise a máquina da etapa '+(i+1)+'.');
+   return {passo,maquina:d.maquina};
+  }
+  const cor=d.pintura?.cor?.trim(),tipo=d.pintura?.tipo?.trim();
+  if(!cor&&!tipo)return null;
+  if(!tipo||!cor)throw Error('Informe o tipo e a cor da tinta na etapa '+(i+1)+'.');
+  return {passo,pintura:{tipo,cor}};
+ });
+ if(detalhes.some(Boolean))resultado.detalhes=detalhes;
+ return resultado;
+}
+function modelosSalvos209(o,item){
+ const {s,ctx}=ui;
+ if(!s.modelos209?.length)return '';
+ const pontuar=m=>['produto','material','acabamento','servico'].filter(k=>m[k]&&normalizar(item[k]||item.contexto?.[k]||(k==='produto'?item.nome:'')).includes(normalizar(m[k])));
+ return '<details class="fx-note"><summary>Processos configurados · '+s.modelos209.length+'</summary>'+
+  [...s.modelos209].sort((a,b)=>pontuar(b).length-pontuar(a).length).map(m=>{
+   const porque=item.vinculo209?[]:pontuar(m);
+   return '<div class="cfg209-item"><div><b>'+h(m.nome)+'</b> '+(porque.length?tag('Sugestão por '+porque.join(', '),'mint'):'')+
+    '<small>'+h(m.etapas.map(e=>e.nome).concat('Conferir produção',by(s.catalogoCaminhos.saidas,m.saida).nome).join(' → '))+'</small></div>'+
+    (ctx.pcp&&rota==='roteiro'&&!o.bloqueada?btn('Usar processo','usar-modelo209',m.id).replace('data-fx=', 'data-item="'+h(item.id)+'" data-os="'+h(o.id)+'" data-fx='):'')+'</div>';
+  }).join('')+'</details>';
+}
 function planejarCaminho(o,item){
  const {s,ctx}=ui,{operacoes,saidas,paralelos=[]}=s.catalogoCaminhos;
- if(!caminho||caminho.osId!==o.id||caminho.itemId!==item.id)caminho={osId:o.id,itemId:item.id,passos:[],saida:''};
+ const perfil=orientacao208(o,item);
+ if(!caminho||caminho.osId!==o.id||caminho.itemId!==item.id){
+  const sugerir=!item.vinculo209&&perfil.veicular&&item.contexto?.data&&['impressao','acabamento'].every(id=>by(operacoes,id).id);
+  caminho={osId:o.id,itemId:item.id,passos:sugerir?['impressao','acabamento']:[],saida:sugerir?'instalacao':perfil.interno?'retirada':''};
+  if(item.vinculo209)aplicarReferencia209(item,item.vinculo209.id);
+ }
  const {passos,saida}=caminho,op=k=>by(operacoes,k),fim=by(saidas,saida),modelo=by(paralelos,caminho.paralelo);
- const sugestaoId=sugestao(o,item),modelos=trajetos.filter(m=>m.passos.every(k=>op(k).id));
+ const sugestaoId=item.vinculo209?'':sugestao(o,item),modelos=trajetos.filter(m=>m.passos.every(k=>op(k).id));
  const frentes=paralelos.map(m=>btn((sugestaoId===m.id?'Sugestão · ':'')+m.nome,'paralelo',m.id,modelo.id===m.id?'fx-primary':'')).join('');
  const atalhos=modelos.sort((a,b)=>Number(b.id===sugestaoId)-Number(a.id===sugestaoId)).map(m=>
   btn((m.id===sugestaoId?'Sugestão · ':'')+m.nome,'trajeto',m.id,m.passos.join()===passos.join()?'fx-primary':'')).join('');
@@ -686,22 +917,28 @@ function planejarCaminho(o,item){
  const trilha=modelo.id?passos.map((k,i)=>{
   const anteriores=modelo.depende[i].map(n=>String(n+1)).join(' + ');
   return '<div class="fx-passo">'+tag(i+1,'blue')+'<b>'+(modelo.componentes[i]!==op(k).nome?h(modelo.componentes[i])+' · ':'')+h(op(k).nome)+
-   '<br><small class="fx-muted">'+(anteriores?'Após '+h(anteriores):'Início independente')+'</small></b></div>';
+   '<br><small class="fx-muted">'+(anteriores?'Após '+h(anteriores):'Início independente')+'</small></b></div>'+detalhePasso(op(k),i);
  }).join(''):passos.map((k,i)=>'<div class="fx-passo">'+tag(i+1,'blue')+'<b>'+h(op(k).nome)+'</b>'+
-  (i?btn('↑','passo-subir',String(i),'fx-soft'):'')+btn('Remover','passo-remover',String(i),'fx-link')+'</div>').join('');
+  (i?btn('↑','passo-subir',String(i),'fx-soft'):'')+btn('Remover','passo-remover',String(i),'fx-link')+'</div>'+detalhePasso(op(k),i)).join('');
  const emEspera=[...new Set(passos.map(op).filter(p=>!by(s.setores,p.setorId).id).map(p=>p.nome))];
  const preparacao=passos.length&&op(passos.at(-1)).preparacao;
  const final=preparacao?'<p class="fx-note">Adicione a operação de produção que recebe o material ou o projeto.</p>':passos.length?'<div class="fx-passo">'+tag('✓','mint')+'<b>Conferência em '+h(op(passos.at(-1)).nome)+'</b></div>':'';
  const fimLista=(passos.length&&!preparacao?fim.fim||[]:[]).map(([,nome])=>'<div class="fx-passo">'+tag('→','blue')+'<b>'+h(nome)+'</b></div>').join('');
  const pronto=passos.length&&!preparacao&&saida&&!o.bloqueada&&ctx.pcp;
- return painel(barra('Caminho de produção',tag(item.qtd+' un.'))+
- '<p><b>'+h(item.nome)+'</b> · Escolha um caminho ou toque nos setores na ordem do serviço.</p>'+
+ return painel(barra('O.S. '+o.numero+' · '+o.cliente,tag(o.categoria||'Produção'))+
+ produto208(o,item)+referenciasItem209(s,item,o)+modelosSalvos209(o,item)+
+ (perfil.veicular?'<p class="fx-muted">Adesivo automotivo com serviço externo. Confira a aplicação no veículo e inclua recorte se o projeto pedir.</p>':'')+
+ (perfil.externo&&saida&&['retirada','pronto'].includes(saida)?'<p class="fx-reason">A origem indica serviço externo. Confirme a mudança de saída antes de gravar.</p>':'')+
+ (perfil.interno&&saida&&saida!=='retirada'?'<p class="fx-reason">A origem indica retirada. Revise a saída antes de gravar.</p>':'')+
+ (['instalacao','entrega'].includes(saida)?escalaPrevista208(s,ctx,caminho.equipePlanoId,item.id):'')+
  '<div class="fx-rotas"><section><h3>1. Por onde vai passar?</h3><div class="fx-row">'+atalhos+'</div>'+
- (frentes?'<h3>Frentes em paralelo</h3><div class="fx-row">'+frentes+'</div>':'')+
- (modelo.id?'<p class="fx-muted">As frentes se encontram na montagem. Use Limpar para criar uma sequência livre.</p>':'<details'+(passos.length?' open':'')+'><summary>Adicionar setor</summary><div class="fx-row fx-setores-add">'+montar+'</div></details>')+
+ (frentes?(perfil.veicular?'<details><summary>Frentes em paralelo</summary><div class="fx-row">'+frentes+'</div></details>':'<h3>Frentes em paralelo</h3><div class="fx-row">'+frentes+'</div>'):'')+
+ (modelo.id?'<p class="fx-muted">As frentes se encontram na montagem. Use Limpar para criar uma sequência livre.</p>':'<details'+(passos.length&&!perfil.veicular?' open':'')+'><summary>Adicionar setor</summary><div class="fx-row fx-setores-add">'+montar+'</div></details>')+
  '<h3>2. Como termina?</h3><div class="fx-row">'+saidas.map(x=>btn(x.nome,'saida',x.id,x.id===saida?'fx-primary':'')).join('')+
  '</div><p class="fx-muted">Saídas ficam na programação. A entrega física precisa de confirmação.</p></section>'+
  '<section class="fx-previa">'+barra('Roteiro do item',passos.length?btn('Limpar','passo-limpar','','fx-link'):'')+
+ (s.planoMaquinas&&passos.some(passoLetra)?campoPlano(-1,'tipoLetra','Tipo de letra',caminho.tipoLetra,'Se aplicável, ex. letra caixa')+
+  (!passos.includes('pintura')&&!modelo.id?btn('+ Pintura','passo-add','pintura','fx-link'):''):'')+
  (trilha||avisoVazio('Escolha a primeira operação.'))+final+fimLista+
  (fim.id==='pronto'&&passos.length&&!preparacao?tag('Pronto no próprio setor','mint'):'')+
  (emEspera.length?'<p class="fx-note">Somente programação por enquanto em '+h(emEspera.join(', '))+'. A sequência aguarda a liberação desses postos.</p>':'')+
@@ -712,9 +949,16 @@ function editarCaminho(op,id){
  const {s,ctx}=ui,prevendo=rota==='prever-caminho'&&ctx.gestao,o=prevendo?by(candidatas(s),tid):by(s.os,osId);
  if(ocupado||atraso||(!prevendo&&rota!=='roteiro')||!s.catalogoCaminhos||!caminho||caminho.osId!==o.id||o.liberada||o.encerrada||o.bloqueada)return aviso('Atualize a ordem para revisar o caminho.');
  const p=caminho.passos.slice(),i=Number(id);
+ if(['paralelo','trajeto','passo-limpar'].includes(op)&&(caminho.tipoLetra||caminho.detalhes?.some(d=>d?.maquina||d?.pintura))&&
+  !confirm('Substituir este roteiro e limpar as máquinas e especificações do rascunho?'))return;
  if(op==='caminho-gravar'){
   if(prevendo||!ctx.pcp||!p.length||by(s.catalogoCaminhos.operacoes,p.at(-1)).preparacao||!caminho.saida)return;
-  return executar({tipo:'os.caminho',...caminho,passos:p});
+  const perfil=orientacao208(o,by(o.itens,caminho.itemId));
+  if(((perfil.externo&&['retirada','pronto'].includes(caminho.saida))||(perfil.interno&&caminho.saida!=='retirada'))&&!confirm('A saída diverge do tipo registrado no PCP de origem. Confirmar o roteiro revisado para este item?'))return;
+  const f=by(s.produtos209,caminho.catalogoId);
+  if(f.roteiro?.some(t=>normalizar(t).includes('impressao ou recorte'))&&!p.some(k=>k==='impressao'||k==='recorte'))return aviso('Defina como produzir o vinil antes de gravar o caminho.');
+  if(f.revisar&&!confirm('Etapas a conferir no roteiro · '+f.revisar+'. A sequência de operações e a saída já contemplam o serviço?'))return;
+  return executar({tipo:'os.caminho',...comporPlano(caminho)});
  }
  if(op==='paralelo'){
   const modelo=by(s.catalogoCaminhos.paralelos,id);
@@ -723,17 +967,26 @@ function editarCaminho(op,id){
  }
  if(op==='trajeto'){p.splice(0,p.length,...by(trajetos,id).passos);delete caminho.paralelo}
  if(caminho.paralelo&&['passo-add','passo-remover','passo-subir'].includes(op))return;
- if(op==='saida'&&by(s.catalogoCaminhos.saidas,id).id)caminho.saida=id;
+ if(op==='saida'&&by(s.catalogoCaminhos.saidas,id).id){caminho.saida=id;if(!['instalacao','entrega'].includes(id))delete caminho.equipePlanoId}
  if(op==='passo-add'&&by(s.catalogoCaminhos.operacoes,id).id)p.push(id);
  if(op==='passo-remover'&&p[i])p.splice(i,1);
  if(op==='passo-subir'&&i>0&&p[i])[p[i-1],p[i]]=[p[i],p[i-1]];
- if(op==='passo-limpar'){p.length=0;caminho.saida='';delete caminho.paralelo}
+ if(op==='passo-limpar'){p.length=0;caminho.saida='';delete caminho.equipePlanoId;delete caminho.paralelo}
  if(p.length>16||p.some((k,i)=>i&&p[i-1]===k))return aviso('Evite repetir uma operação seguida e use até 16 passos.');
+ if(['paralelo','trajeto','passo-limpar'].includes(op)){delete caminho.detalhes;delete caminho.tipoLetra}
+ if(caminho.detalhes){
+  const dd=caminho.detalhes;
+  if(op==='passo-remover')dd.splice(i,1);
+  if(op==='passo-subir'&&i>0&&caminho.passos[i])[dd[i-1],dd[i]]=[dd[i],dd[i-1]];
+ }
+ if(!p.some(passoLetra))delete caminho.tipoLetra;
  caminho.passos=p;render();
 }
 function roteiro(ts,o){
  const {ctx,s}=ui;
- const caminhos=o.itens.map(i=>'<div class="fx-list"><b>'+h(i.id)+' · '+h(i.nome)+' · '+h(i.qtd)+' un.</b><div class="fx-row">'+ts.filter(t=>t.itemId===i.id&&t.estado!=='cancelada').map(t=>btn(t.componente?t.componente+' · '+t.nome:t.nome,'tarefa',t.id,'fx-'+(estadosCor[t.estado]||'gray'))).join('')+'</div></div>').join('');
+ const caminhos=o.itens.map(i=>'<div class="fx-list">'+(s.planejamento208?produto208(o,i):'<b>'+h(i.id)+' · '+h(i.nome)+' · '+h(i.qtd)+' un.</b>')+
+ (o.caminhos?.find(k=>k.itemId===i.id)?.ficha209?'<details><summary>Ficha do produto no planejamento · '+h(resumo209(o.caminhos.find(k=>k.itemId===i.id).ficha209))+(o.caminhos.find(k=>k.itemId===i.id).ficha209.manual?' · Seleção manual':'')+'</summary>'+fichaTecnica209(o.caminhos.find(k=>k.itemId===i.id).ficha209,true)+'</details>':'')+
+ (s.planejamento208&&!o.encerrada&&!o.bloqueada&&o.caminhos?.some(k=>k.itemId===i.id&&['instalacao','entrega'].includes(k.saida))?escalaPrevista208(s,ctx,o.caminhos.find(k=>k.itemId===i.id).equipePlanoId,i.id,true):'')+'<div class="fx-row">'+ts.filter(t=>t.itemId===i.id&&t.estado!=='cancelada').map(t=>btn([t.componente,t.nome,rotuloProduzir(s,t)].filter(Boolean).join(' · '),'tarefa',t.id,'fx-'+(estadosCor[t.estado]||'gray'))).join('')+'</div></div>').join('');
  const item=by(o.itens,escolha).id?by(o.itens,escolha):o.itens[0];escolha=item.id;
  let editar='';
  if(s.piloto){
@@ -741,7 +994,7 @@ function roteiro(ts,o){
   if(s.catalogoCaminhos&&pendentes.length&&!o.encerrada&&!o.liberada){
    const atual=by(pendentes,escolha).id?item:pendentes[0];escolha=atual.id;
    return (ts.length?painel(barra('Etapas planejadas')+caminhos):'')+
-    (pendentes.length>1?campo('Item da O.S.','<select data-item>'+options(pendentes,escolha)+'</select>'):'')+
+    (pendentes.length>1?campo('Item da O.S.','<select data-item>'+itensDoPedido209(o,pendentes)+'</select>'):'')+
     planejarCaminho(o,atual);
   }
   if(ctx.pcp&&!o.encerrada&&!o.liberada){
@@ -776,6 +1029,994 @@ function materiais(ts){
  m.movimentos.map(b=>'<small>'+h(b.ref)+' · '+h(b.qtd)+' · '+data(b.em)+'</small>').join(''))).join('')+'</div>'+
  (ctx.pcp?painel(barra('Vincular material')+forms('material.reservar','<div class="fx-grid">'+campo('Operação',sel('tarefaId',ts.filter(t=>!['concluida','cancelada'].includes(t.estado))))+campo('Código e unidade',input('codigo','','text','required'))+campo('Material',input('nome','','text','required'))+campo('Demanda',input('demanda',1,'number','min=1 required'))+campo('Estoque físico conferido',input('estoque',0,'number','min=0 required'))+'</div>'+sub('Calcular reserva e falta'))):'');
 }
+
+// PCP acompanha uma especificação por grupo. O estoque aqui é só uma referência do planejamento.
+const suprir208=(()=>{
+ const fmt=v=>(v/1000).toLocaleString('pt-BR',{maximumFractionDigits:3});
+ const reais=v=>(v/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+ const q=(nome,k='qtd',v='')=>campo(nome,input(k,v,'number','min="0" step="0.001" max="1000000"'));
+ const txt=(label,k)=>campo(label,input(k,'','text','maxlength="90"'));
+ const calendario=(nome,k,v='')=>campo(nome,input(k,v,'date'));
+ function tela(s,ctx,o){
+  const todos=s.resumoCompras208||[],pend=todos.filter(g=>g.necessario&&g.separado<g.necessario);
+  const ts=s.tarefas.filter(t=>t.osId===o?.id&&!['concluida','cancelada'].includes(t.estado)&&!t.revisar).map(t=>({id:t.id,nome:t.itemId+' · '+localDoCartao(s,t.setorId)+' · '+t.nome}));
+  const editar=ctx.pcp&&!ctx.posto;
+  const hoje=new Date(ctx.agora-10800000).toISOString().slice(0,10);
+  const abertura=painel(barra('Compras e almoxarifado',tag(pend.length+' grupos pendentes',pend.length?'gold':'mint'))+
+   '<p>Planejamento de todas as O.S. A reserva calculada aqui não movimenta estoque, envia pedidos ou autoriza produção.</p>'+
+   (editar&&o?.id&&ts.length&&!o.bloqueada&&!o.encerrada?
+   '<details data-compra><summary>Adicionar necessidade · O.S. '+h(o.numero)+'</summary><div class="fx-grid">'+campo('Etapa que depende do material',sel('tarefaId',ts))+
+   txt('Material ou serviço e especificação exata','material')+campo('Unidade',sel('unidade',['un','m','m²','kg','L','serviço'].map(id=>({id,nome:id})),'un',''))+
+   q('Quantidade necessária')+calendario('Data limite','limite',o.prazo)+'</div>'+btn('Incluir no plano','compra.incluir',o.id,'fx-primary')+'</details>':
+   editar?'<p>Selecione uma O.S. com etapas abertas para incluir uma necessidade.</p>':''));
+  return abertura+todos.filter(g=>g.linhas.length||g.historico.length).sort((a,b)=>(a.limite||'9999').localeCompare(b.limite||'9999')).map(g=>{
+   const campoAcao=(acao,titulo,campos='',linha='')=>editar?'<div class="fx-row" data-compra data-linha="'+h(linha)+'">'+campos+btn(titulo,'compra.'+acao,g.id,'fx-soft')+'</div>':'';
+   const cot=g.cotacao,ref=txt('Referência do documento','referencia'),externo=g.unidade==='serviço';
+   const cots=g.historico.filter(x=>x.operacao==='cotar'),ultima=cots.at(-1),anterior=cots.at(-2);
+   const risco=g.limite&&(g.limite<hoje||cot?.chegada>g.limite);
+   const un=x=>h(fmt(x)+' '+g.unidade);
+   const detalhe=g.linhas.map(l=>{
+    const ordem=by(s.os,l.osId),t=by(s.tarefas,l.tarefaId);
+    return '<section class="fx-list">'+barra('O.S. '+ordem.numero+' · '+ordem.cliente,tag(l.situacao,l.situacao==='Separado'?'mint':'gold'))+
+    '<p>'+h(localDoCartao(s,l.setorId))+' · '+h(t.nome)+' · Até '+h(dataCurta(l.limite))+'</p>'+
+    '<p>Necessidade '+un(l.necessaria)+' · Reserva '+un(l.reservada)+' · Separado '+un(l.separada)+' · Falta '+un(l.falta)+'</p>'+
+    (!g.pendente&&l.reservada>l.separada?campoAcao('separar','Registrar separação no plano',q('Separar','qtd',(l.reservada-l.separada)/1000),l.id):'')+
+    (!g.etapa&&!l.separada&&!g.recebido?campoAcao('retirar','Retirar necessidade','',l.id):'')+'</section>';
+   }).join('');
+   let acoes='';
+   if(g.pendente)acoes='<p class="fx-reason">Confira as etapas alteradas antes de continuar.</p>';
+   else if(!g.etapa){
+    if(!externo)acoes+=campoAcao('saldo','Recalcular reservas',q('Total disponível de referência, sem compras deste plano','qtd',g.saldo/1000));
+    if(g.aComprar)acoes+=campoAcao('cotar','Registrar cotação',txt('Fornecedor','fornecedor')+campo('Preço por unidade (R$)',input('preco','','number','min="0.01" step="0.01"'))+calendario('Chegada prevista','chegada'));
+   }else if(!g.transito)acoes=campoAcao(g.etapa==='Aguardando aprovação'?'aprovacao':'pedido',g.etapa==='Aguardando aprovação'?'Vincular aprovação externa':externo?'Vincular envio ao fornecedor':'Vincular pedido já emitido',ref)+campoAcao('cancelar','Rever cotação');
+   else acoes=campoAcao('receber','Registrar conferência no plano',q('Aprovado','qtd',0)+q('Recusado','recusadas',0)+txt('NF e remessa ou protocolo','referencia'));
+   return painel(barra(g.material,tag(g.pendente?'Revisar':g.etapa||(g.aComprar?'Cotar':g.separado<g.necessario?'Separar':'Em dia'),g.pendente||risco?'red':'blue'))+
+    (risco?'<p class="fx-reason">Prazo em risco · primeira necessidade em '+h(dataCurta(g.limite))+'</p>':'')+
+    '<div class="fx-grid">'+linha('Para reservar',fmt(g.falta)+' '+g.unidade)+linha('Saldo livre',fmt(g.livre)+' '+g.unidade)+linha('Encomendado',fmt(g.transito)+' '+g.unidade)+linha('Falta pedir',fmt(g.aComprar)+' '+g.unidade)+'</div>'+
+    (ultima?'<p>Última cotação · '+h(ultima.fornecedor)+' · '+reais(ultima.centavos)+' por '+h(g.unidade)+(anterior?' · Anterior '+reais(anterior.centavos):'')+(cot?' · Previsto para '+h(dataCurta(cot.chegada)):'')+'</p>':'')+
+    detalhe+acoes+'<details><summary>Histórico · '+g.historico.length+(g.historico.length===1?' registro':' registros')+'</summary>'+g.historico.slice().reverse().map(x=>'<p>'+h(data(x.em))+' · '+h(by(s.pessoas,x.por).nome||'PCP')+' · '+h(({incluir:'Necessidade',saldo:'Estoque de referência',cotar:'Cotação',aprovacao:'Aprovação vinculada',pedido:'Encaminhamento',receber:'Recebimento',separar:'Separação',retirar:'Retirada do plano',cancelar:'Revisão'})[x.operacao])+(x.referencia?' · '+h(x.referencia):'')+
+     (x.fornecedor?' · '+h(x.fornecedor)+' · '+reais(x.centavos):'')+(x.qtd!=null?' · '+un(x.qtd):'')+(x.recusadas?' · Recusado '+un(x.recusadas):'')+
+     (x.rateio||[]).map(l=>' · O.S. '+h(by(s.os,l.osId).numero)+' · '+un(l.qtd)+' · Custo estimado '+reais(l.centavos)).join('')+'</p>').join('')+'</details>');
+  }).join('');
+ }
+ async function acao(op,id,el){
+  if(!ui.ctx.pcp||ui.ctx.posto)return;
+  const box=el.closest('[data-compra]'),c={tipo:op,id,linha:box.dataset.linha};
+  if(op==='compra.retirar'&&!confirm('Retirar esta necessidade e recalcular as reservas do plano?'))return;
+  if(op==='compra.incluir')c.osId=id;
+  for(const f of box.querySelectorAll('input,select')){
+   if(!f.value||!f.checkValidity())throw Error('Confira o campo '+f.parentElement.textContent.trim().split('\n')[0]+'.');
+   if(f.type==='number')c[f.name==='preco'?'centavos':f.name]=Math.round(Number(f.value)*(f.name==='preco'?100:1000));
+   else c[f.name]=f.value;
+  }
+  return executar(c);
+ }
+ return {tela,acao};
+})();
+
+// Quadro auxiliar do PCP. As posições sempre pertencem a um item e a uma revisão.
+function painelKits(s,ctx,o){
+ if(ctx.posto||!ctx.pcp&&!ctx.gestao)return '';
+ if(!o?.id)return avisoVazio('Escolha uma O.S. para ver os lotes.');
+ const resumo=s.resumoKits;
+ if(!resumo)return avisoVazio('Atualize para consultar os planos de montagem.');
+ const pode=ctx.pcp&&!o.encerrada&&!o.bloqueada;
+ const legenda=painel(barra('Lotes e montagem',tag('Planejamento do PCP','blue'))+
+  '<p>O.S. '+h(o.numero)+' · '+h(o.cliente)+'</p>'+
+  '<p class="fx-muted">Cada posição representa uma unidade do item na mesma revisão. Registros de planejamento ficam separados das baixas de produção, estoque e entrega.</p>');
+ const saidas={instalacao:'Instalação',entrega:'Entrega',retirada:'Retirada',pronto:'Pronto no setor'};
+ return legenda+o.itens.map(i=>{
+  const k=s.kits?.find(x=>x.osId===o.id&&x.itemId===i.id);
+  const r=k&&by(resumo.itens,k.id),m=k&&by(resumo.modelos,k.modelo);
+  const botao=(txt,tipo,cl='fx-soft')=>btn(txt,'kit.'+tipo,i.id,cl);
+  const parte=(titulo,miolo)=>'<details class="fx-list"><summary><b>'+h(titulo)+'</b></summary>'+miolo+'</details>';
+  const dados=(campoNome,titulo,exemplo)=>campo(titulo,input(campoNome,'','text','maxlength="96" placeholder="'+h(exemplo)+'" autocomplete="off"'));
+  const criar='<div data-kit-plano class="fx-form">'+
+   '<div class="fx-grid">'+campo('Tipo de conjunto',sel('modelo',resumo.modelos,k?.modelo,'Escolher modelo'))+
+   campo('Unidades por lote',input('lote',k?.lote||i.qtd,'number','min="1" max="'+Number(i.qtd)+'" step="1"'))+
+   dados('revisao','Referência do projeto e revisão','Ex. Letreiro R03')+'</div>'+
+   (k?'<p class="fx-note">A revisão anterior ficará no histórico. A nova começa com todas as posições pendentes.</p>':'')+
+   botao(k?'Criar nova revisão':'Planejar lotes','planejar','fx-primary')+'</div>';
+  const titulo=barra('Item '+i.id+' · '+i.nome,tag(i.qtd+' un.'));
+  if(!k)return painel(titulo+(pode?(i.qtd>1000?'Planejamento por posição disponível para até 1.000 unidades.':criar):avisoVazio('Sem plano de lotes.')));
+  if(!r?.id||!m?.id)return painel(titulo+avisoVazio('Plano indisponível. Atualize o quadro.'));
+  const faixa=(a,b)=>a===b?String(a):a+'-'+b;
+  const lista=(p,t)=>p?'<p><b>'+h(t)+'</b> · '+h(p)+'</p>':'';
+  const lotes=r.lotes.map((l,n)=>'<div class="fx-row fx-between"><span>Lote '+(n+1)+' · '+faixa(l.de,l.ate)+'</span><span>'+l.aptas+' aptas · '+l.prontas+' separadas</span>'+
+   (pode&&!r.trava?btn('Usar posições','kit.faixa',faixa(l.de,l.ate),'fx-link'):'')+'</div>').join('')+
+   (r.totalLotes>r.lotes.length?'<p class="fx-muted">Primeiros '+r.lotes.length+' lotes. Informe as demais posições no campo abaixo.</p>':'');
+  const componentes=m.partes.map((n,j)=>{
+   const c=r.componentes[j];
+   return parte(n+' · '+c.recebidas+' de '+k.qtd+' recebidas',lista(c.disponiveis,'Recebidas')+lista(c.viagem,'Em transporte interno')+lista(c.faltam,'Ainda sem registro')+lista(c.refazer,'Refazer ou repor'));
+  }).join('');
+  const posicoes='<div class="fx-grid">'+campo('Posições do item',input('posicoes','','text','maxlength="5000" autocomplete="off" placeholder="Ex. 1-6 ou 2, 5"'))+
+   dados('ref','Referência, evidência ou motivo','Ex. caixa B, prateleira 2')+'</div>';
+  const atalho=(p)=>p?'<div class="fx-row">'+btn('Usar posições '+p,'kit.faixa',p,'fx-link')+'</div>':'';
+  const qualidade=(criterios,tipo)=>'<div class="fx-grid">'+criterios.map(x=>chk(tipo,x,false,x)).join('')+'</div>';
+  const comandos='<div class="fx-form">'+
+   (k.modelo==='brinde'&&!k.amostra?'<div class="fx-note">Personalização aguarda amostra. Informe a referência da aprovação abaixo. '+botao('Vincular amostra','amostra')+'</div>':'')+
+   posicoes+
+   '<div class="fx-row">'+campo('Componente',sel('parte',m.partes.map((nome,j)=>({id:String(j),nome})),'','Escolher peça'))+
+   botao('Em transporte','transporte')+botao('Registrar recebimento','receber','fx-primary')+'</div>'+
+   chk('compativel','Conferi as posições, o encaixe e a revisão '+k.referencia+'.')+
+   '<div class="fx-row">'+botao('Isolar para retrabalho','retrabalho','fx-danger')+botao('Registrar perda','perda')+'</div></div>'+
+   '<h3>Conjunto por posição</h3><p class="fx-muted">Use as posições e a referência acima em cada etapa. Para uma reposição, registre o recebimento do componente corrigido.</p>'+
+   '<div class="fx-row">'+(r.aptas?botao('Usar as '+r.aptas+' aptas','aptas'):'')+botao('Registrar montagem','montar','fx-primary')+'</div>'+
+   parte('Conferir produção',atalho(r.conferir)+qualidade(r.qualidade,'qualidade')+botao('Registrar conferência','conferir'))+
+   parte('Embalagem e expedição',atalho(r.embalar)+botao('Registrar embalagem','embalar')+
+    (['instalacao','entrega','retirada'].includes(r.saida)?'<h3>Separação para '+h(saidas[r.saida].toLowerCase())+'</h3>'+atalho(r.separar)+qualidade(r.expedicao,'expedicao')+botao('Registrar separação','separar'):'<p>Defina uma saída no roteiro para conferir a separação.</p>'));
+  const acoes={amostra:'Amostra',receber:'Recebimento',transporte:'Em trânsito',retrabalho:'Retrabalho',perda:'Perda',montar:'Montagem',conferir:'Conferência',embalar:'Embalagem',separar:'Separação'};
+  const historico=parte('Histórico do plano · '+k.movimentos.length,k.movimentos.slice(-20).reverse().map(a=>'<div class="fx-list"><b>'+h(acoes[a.acao.slice(4)])+'</b> '+h(m.partes[a.parte]||'')+' · '+h(a.posicoes||'')+'<p>'+h(a.referencia)+'</p><small>'+data(a.em)+' · '+h(by(s.pessoas,a.por).nome||'PCP')+'</small></div>').join('')+
+   (k.movimentos.length>20?'<small>Últimos 20 movimentos</small>':'')+(k.anteriores||[]).map(a=>'<p>Revisão arquivada · '+h(a.referencia)+' · '+a.movimentos.length+' registros</p>').join(''));
+  return painel('<div data-kit="'+h(k.id)+'">'+titulo+
+   '<p>'+h(m.nome)+' · '+h(k.referencia)+' · '+h(m.destino)+' · '+h(saidas[r.saida]||'Saída a definir')+'</p>'+
+   (r.trava?'<p class="fx-note">'+h(r.trava)+'</p>':'')+
+   '<div class="fx-nums">'+linha('Aptas para montar',r.aptas)+linha('Montadas',r.montadas)+linha('Conferidas',r.conferidas)+linha('Embaladas',r.embaladas)+linha('Separadas',r.prontas)+linha('A separar',k.qtd-r.prontas)+'</div>'+
+   lista(r.posicoes,'Posições aptas')+lista(r.faltas,'Pendentes')+lista(r.reparos,'Retrabalho ou reposição')+lista(r.conferir,'A conferir')+lista(r.embalar,'A embalar')+lista(r.separar,'Embaladas aguardando separação')+lista(r.separadas,'Já separadas')+
+   '<small>'+k.perdas+' perdas · '+k.reposicoes+' reposições · Lotes separados '+r.lotesProntos+' de '+r.totalLotes+'</small>'+
+   '<div class="fx-grid"><section><h3>Componentes</h3>'+componentes+parte('Lotes de até '+k.lote+' un.',lotes)+'</section><section>'+
+   (pode&&!r.trava?comandos:'')+historico+(pode?parte('Replanejar este item',criar):'')+'</section></div></div>');
+ }).join('');
+}
+async function acaoKits(op,id,el){
+ const {s,ctx}=ui;
+ if(!ctx?.pcp||ctx.posto||ocupado||atraso||!el?.isConnected)return aviso('Atualize a ordem para alterar o plano.');
+ const o=by(s.os,osId),area=el.closest('[data-kit]'),k=by(s.kits,area?.dataset.kit);
+ if(k.id&&k.osId!==o.id)return aviso('Atualize a ordem.');
+ const valor=(em,chave)=>em.querySelector('[name="'+chave+'"]').value.trim();
+ const cmd={tipo:op,osId:o.id,itemId:id,kitId:k.id};
+ if(op==='kit.planejar'){
+  const plano=el.closest('[data-kit-plano]');
+  if(k.id&&!confirm('Arquivar a revisão anterior e iniciar um novo plano sem peças recebidas?'))return;
+  return executar({...cmd,modelo:valor(plano,'modelo'),lote:Number(valor(plano,'lote')),referencia:valor(plano,'revisao'),substituir:!!k.id});
+ }
+ if(!k.id)return aviso('Atualize o plano.');
+ if(op==='kit.faixa'||op==='kit.aptas'){
+  const entrada=area.querySelector('[name=posicoes]');
+  entrada.value=op==='kit.faixa'?id:by(s.resumoKits.itens,k.id).posicoes;
+  entrada.focus();return;
+ }
+ if(k.itemId!==id)return aviso('O item mudou. Atualize o plano.');
+ const posicoes=valor(area,'posicoes'),referencia=valor(area,'ref');
+ const parte=valor(area,'parte'),compativel=area.querySelector('[name=compativel]').checked;
+ const chave=op==='kit.conferir'?'qualidade':'expedicao';
+ const criterios=[...area.querySelectorAll('[name="'+chave+'"]:checked')].map(x=>x.value);
+ if((op==='kit.perda'||op==='kit.retrabalho')&&!confirm('Isolar apenas as posições informadas e exigir nova conferência dessas peças?'))return;
+ return executar({...cmd,parte:parte===''?null:Number(parte),posicoes,referencia,revisao:k.referencia,compativel,criterios});
+}
+
+
+// Planejamento do PCP. Este painel não chama os comandos operacionais de visita.
+const saidaTela208=(()=>{
+ const lista=a=>Array.isArray(a)?a:[];
+ const titulo={entrega:'Entrega',instalacao:'Instalação',retirada:'Retirada'};
+ const viagem=v=>v.destino!=='retirada';
+ const rotulo=v=>(v.assistencia?'Assistência · ':'')+titulo[v.destino];
+ const janela=v=>dataCurta(v.data)+' · '+v.inicio+'–'+v.fim+' BRT';
+ const b=(texto,op,id='',classe='')=>btn(texto,'saida.'+op,id,classe);
+ const numero=(valor,max,min=0)=>input('qtd',valor,'number','min="'+min+'" max="'+max+'" step="1" required');
+ const status=v=>v.cancelada?'Cancelada':v.aceite?'Aceite simulado':v.conferencia?(v.conferencia.qtd?'Aguardando aceite':'Reprogramar saldo'):
+  v.atendimento?'A conferir':v.partida?'Em atendimento':v.separados.length===v.kit.length?'Kit separado':'Em preparação';
+ const dados=(s,v)=>[
+  ['Plano de saída',rotulo(v)+' · '+v.qtd+' un. de '+v.nome,janela(v),v.local,v.acesso||'Acesso a definir',
+   'Deslocamento previsto por trecho · '+v.deslocamento+' min',...v.servicos],
+  ['Recursos previstos',v.escala.equipe,v.escala.pessoas.map(p=>p.nome).join(', '),
+   v.escala.lider?'Responsável · '+v.escala.lider:'',v.escala.veiculo,v.escala.condutor?'Condutor previsto · '+v.escala.condutor:'',
+   v.escala.ferramentas.join(', ')],
+  ['Kit de expedição',...v.kit.map(k=>(v.separados.includes(k)?'[x] ':'[ ] ')+k)],
+  ['Evolução simulada',status(v),'Previstas · '+v.qtd+'   |   Executadas · '+(v.atendimento?.qtd??'pendente')+'   |   Conferidas · '+(v.conferencia?.qtd??'pendente'),
+   'Aceitas · '+(v.aceite?.qtd??'pendente')+'   |   Sem conferência positiva · '+(v.qtd-(v.conferencia?.qtd||0)),
+   v.atendimento?.motivo||'',v.conferencia?.motivo||'',viagem(v)?'Retorno do veículo · '+(v.retorno?'simulado':'pendente'):'Retirada sem veículo',
+   'Simulação interna. Não comprova execução, fotos, aceite nem entrega.']
+ ];
+ function novo(s,l,ref){
+  const a=s.resumoSaidas208,max=ref?.aceite.qtd||l.livre;
+  const pessoas=lista(s.pessoas).filter(p=>p.ativo&&!p.desligado&&!p.ausente&&!p.ferias&&p.disponivel!==false);
+  const externo=viagem(l);
+  const origem=by(s.os,l.osId),item=by(origem.itens,l.itemId);
+  const prevista=by(a.equipes,origem.caminhos?.find(x=>x.itemId===l.itemId)?.equipePlanoId);
+  const agenda=(!ref&&item.contexto?.data>=dia())?item.contexto:null;
+  return '<details data-exp data-item="'+h(l.itemId)+'" data-ref="'+h(ref?.id||'')+'"><summary>'+(ref?'Simular assistência técnica':'Planejar '+titulo[l.destino].toLowerCase())+'</summary>'+
+   '<div class="fx-grid">'+campo('Quantidade · até '+max,numero(max,max,1))+campo('Data em Brasília',input('data',agenda?.data||dia(),'date','required'))+
+   campo('Início previsto',input('inicio',agenda?.hora||'','time','required'))+campo('Fim previsto',input('fim','','time','required'))+
+   campo('Local previsto',input('local',ref?.local||(externo?'':'Balcão'),'text','maxlength="180" required'))+campo('Acesso e condições',input('acesso',ref?.acesso||'','text','maxlength="180"'))+
+   (externo?campo('Minutos por trecho',input('deslocamento',0,'number','min="0" max="1440" required'))+
+    campo('Equipe',sel('equipeId',a.equipes,prevista.id))+campo('Veículo',sel('veiculoId',a.veiculos))+campo('Responsável',sel('liderId',pessoas))+campo('Condutor previsto',sel('motoristaId',pessoas)):'')+'</div>'+
+   (externo?'<p class="fx-muted">Responsável e condutor entram automaticamente. Selecione os demais participantes. Confira as habilitações no RH antes de programar uma saída real.</p>'+
+    '<details><summary>Outros participantes</summary><div class="fx-grid">'+pessoas.map(p=>chk('pessoas',p.nome,false,p.id)).join('')+'</div></details>'+
+    '<p><b>Equipamentos compartilhados</b></p><div class="fx-grid">'+a.ferramentas.map(k=>chk('ferramentaIds',k.nome,false,k.id)).join('')+'</div>'+
+    '<p class="fx-muted">Itens marcados como simulação representam capacidade hipotética. A janela considera a viagem de ida e de volta.</p>':'')+
+    b('Salvar simulação','planejar','','fx-primary')+'</details>';
+ }
+ function proximas(v){
+  if(!v.partida)return '<div class="fx-grid">'+v.kit.map(k=>chk('separados',k,v.separados.includes(k),k)).join('')+'</div>'+
+   '<div class="fx-row">'+b('Guardar seleção','kit',v.id)+b(viagem(v)?'Simular saída':'Simular separação','expedir',v.id,'fx-primary')+b('Cancelar plano','cancelar',v.id,'fx-danger')+'</div>';
+  if(!v.atendimento)return '<div class="fx-grid">'+campo('Quantidade atendida',numero(v.qtd,v.qtd))+campo('Impedimento ou dificuldade',input('motivo','','text','maxlength="180"'))+'</div>'+b('Simular atendimento','atender',v.id,'fx-primary');
+  const voltar=viagem(v)&&!v.retorno?'<div class="fx-row">'+chk('devolucao','Veículo, materiais e ferramentas devolvidos no cenário')+b('Simular retorno','voltar',v.id)+'</div>':'';
+  if(!v.conferencia)return voltar+'<div class="fx-grid">'+campo('Quantidade aprovada no cenário',numero(v.atendimento.qtd,v.atendimento.qtd))+
+   campo('Correções ou pendências',input('motivo','','text','maxlength="180"'))+'</div>'+
+   chk('qualidade','Prever inspeção independente do projeto, posição, quantidade, acabamento, testes, limpeza e fotos')+b('Simular conferência','conferir',v.id,'fx-primary');
+  return voltar+(v.conferencia.qtd&&!v.aceite?'<div class="fx-row">'+chk('cliente','Considerar aceite do cliente para o saldo aprovado no cenário')+b('Simular aceite','aceite',v.id,'fx-primary')+'</div>':'');
+ }
+ function tela(s,ctx,o){
+  if(ctx.posto||!(ctx.pcp||ctx.gestao))return avisoVazio('Área reservada ao planejamento.');
+  if(!s.resumoSaidas208)return avisoVazio('O servidor ainda não oferece o planejamento de saídas.');
+  if(!o?.id)return avisoVazio('Escolha uma O.S. para ver as saídas.');
+  const itens=s.resumoSaidas208.linhas.filter(l=>l.osId===o.id);
+  const planos=lista(s.saidas208).filter(v=>v.osId===o.id).sort((a,b)=>(a.data+a.inicio).localeCompare(b.data+b.inicio));
+  const visitas=lista(s.visitas).filter(v=>v.osId===o.id&&!v.cancelada);
+  const ativos=planos.filter(v=>!v.cancelada),pode=ctx.pcp&&!o.encerrada&&!o.finalizadaEm&&!o.bloqueada;
+  const inicio=painel(barra('Expedição e instalação',tag('Somente planejamento','gold'))+
+   '<p class="fx-muted">Simule a escala, as entregas e o atendimento de cada item. Nenhuma ação aqui movimenta veículos, envia mensagens, altera a produção ou dá baixa na O.S.</p>'+
+   '<div class="fx-nums">'+linha('Itens com saída',itens.length)+linha('Planos ativos',ativos.length)+linha('A conferir',ativos.filter(v=>v.atendimento&&!v.conferencia).length)+
+   linha('Retornos pendentes',ativos.filter(v=>viagem(v)&&v.partida&&!v.retorno).length)+'</div>');
+  const espelho=visitas.length?painel(barra('Visitas do cadastro',tag('Só consulta','blue'))+visitas.map(v=>{
+   const equipe=v.saida?.escala?.equipe||by(s.equipes,v.equipeId).nome||'Equipe a confirmar';
+   const carro=v.saida?.escala?.veiculo||by(s.veiculos,v.veiculoId).nome||'Veículo a confirmar';
+   return '<div class="fx-list"><b>'+h(janela(v))+' · '+h(equipe)+' · '+h(carro)+'</b><p>'+h(v.local)+' · '+h(lista(v.tarefas).map(id=>by(s.tarefas,id).nome).filter(Boolean).join(', '))+'</p><div class="fx-row">'+
+    ['saida','conferencia','aceite','retorno'].map((k,i)=>tag(['Saída','Conferência','Aceite','Retorno'][i]+' · '+(v[k]?data(v[k].em):'Pendente'),v[k]?'mint':'gray')).join('')+'</div></div>';
+  }).join('')):'';
+  const linhas=itens.map(l=>painel(barra(l.nome,tag(titulo[l.destino],'blue'))+
+   produto208(o,by(o.itens,l.itemId),true)+
+   (l.destino!=='retirada'?'<p><b>Equipe prevista · </b>'+nome(s.equipesPlano208,o.caminhos?.find(k=>k.itemId===l.itemId)?.equipePlanoId)+' '+btn('Ver vínculo','nav','roteiro','fx-link')+'</p>':'')+
+   '<div class="fx-row">'+tag(l.pronta?'Produção conferida':'Conferência de produção pendente',l.pronta?'mint':'gold')+(l.excesso?tag('Conflito com o saldo do cadastro','red'):'')+'</div>'+
+   '<div class="fx-nums">'+linha('Total',l.qtd)+linha('Cadastro',l.originais)+linha('Simulação',l.reservado)+linha('Livre para planejar',l.livre)+'</div>'+
+   (l.materiaisPendentes?'<p class="fx-reason">'+h(l.materiaisPendentes)+' necessidades sem separação completa neste item.</p>'+btn('Ver materiais','nav','compras','fx-link'):'')+
+   '<p class="fx-muted">No cenário · '+l.conferido+' conferidas · '+l.aceito+' aceitas. Assistência não soma unidades.</p>'+
+   (l.kitLivre!=null?tag(l.kitLivre+' posições separadas e livres no plano de kits','blue'):'')+
+   (pode&&l.livre?novo(s,l):'')
+  )).join('');
+  const historico=planos.map(v=>{
+   const l=itens.find(x=>x.itemId===v.itemId);
+   if(v.cancelada)return '<div class="fx-list">'+tag('Plano cancelado')+' '+h(janela(v))+' · '+h(v.nome)+'</div>';
+   const resultado=dados(s,v).at(-1).slice(2,-1).filter(Boolean).map(h).join(' · ');
+   return painel('<div data-exp data-rev="'+v.revisao+'">'+barra(rotulo(v)+' · '+v.nome,tag(status(v),v.aceite?'mint':'gold'))+
+    '<p><b>'+h(janela(v))+'</b> · '+h(v.local)+' · '+h(v.escala.equipe)+' · '+h(v.escala.veiculo)+'</p>'+
+    '<p class="fx-muted">'+h([...v.escala.pessoas.map(p=>p.nome),...v.escala.ferramentas].join(' · '))+'</p>'+
+    '<p>'+h(v.servicos.join(' · '))+'</p><p>'+resultado+'</p>'+
+    '<details'+(!v.partida?' open':'')+'><summary>Expedição · '+v.separados.length+' de '+v.kit.length+' itens</summary>'+
+     (v.partida||!pode?'<ul>'+v.kit.map(k=>'<li>'+(v.separados.includes(k)?'✓ ':'')+h(k)+'</li>').join('')+'</ul>':'')+
+     (pode&&!v.partida?proximas(v):'')+'</details>'+
+    (pode&&v.partida?proximas(v):!pode&&ctx.pcp&&!v.partida?b('Cancelar plano','cancelar',v.id):'')+
+    '<div class="fx-row">'+b('PDF da visita','pdf',v.id)+b('PDF do dia','diario',v.id)+b('Texto para WhatsApp','texto',v.id)+'</div></div>'+
+    (pode&&l&&v.aceite&&!v.assistencia&&(!viagem(v)||v.retorno)?novo(s,l,v):''));
+  }).join('');
+  return '<div data-central-saidas="'+h(o.id)+'">'+inicio+espelho+(linhas||avisoVazio('Defina retirada, entrega ou instalação no roteiro do item.'))+
+   (historico?barra('Agenda simulada',tag('Horário de Brasília'))+historico:'')+'</div>';
+ }
+ async function acao(op,id,el){
+  const {s,ctx}=ui;
+  if(!s||ctx.posto||!(ctx.pcp||ctx.gestao))return;
+  const os=el.closest('[data-central-saidas]')?.dataset.centralSaidas,box=el.closest('[data-exp]');
+  const o=by(s.os,os),v=by(s.saidas208,id);
+  if(!o.id||!box||ocupado)return;
+  const chave=op.slice(6);
+  if(chave!=='planejar'&&(!v.id||v.osId!==o.id||Number(box.dataset.rev)!==v.revisao))return aviso('Atualize a agenda antes de continuar.');
+  if(['pdf','diario','texto'].includes(chave)){
+   await ler();
+   if(ui.ctx?.id!==ctx.id||ui.s?.versao!==s.versao||!el.isConnected||!by(ui.s.saidas208,id).id)return aviso('A agenda mudou. Atualize antes de exportar.');
+   if(chave==='texto'){
+    const msg=['*Impresilk · simulação de '+rotulo(v).toLowerCase()+'*','O.S. '+o.numero+' · '+v.qtd+' un. · '+v.nome,
+     janela(v),v.local,v.acesso,v.escala.equipe+' · '+v.escala.veiculo,v.escala.ferramentas.join(', '),...v.servicos,'Prévia para planejamento. Aguardar autorização de saída.'].filter(Boolean).join('\n');
+    modal('<h2>Prévia para WhatsApp</h2><p>Confira o texto e copie manualmente. Nenhuma mensagem foi enviada.</p><textarea aria-label="Texto de planejamento" rows="10" readonly>'+h(msg)+'</textarea>');
+    raiz.querySelector('dialog textarea').select();return;
+   }
+   if(!window.PCPVisitas?.pdf)return aviso('O gerador de PDF ainda não está disponível. Atualize a página.');
+   const lote=chave==='diario'?ui.s.saidas208.filter(a=>a.osId===os&&a.data===v.data&&!a.cancelada).sort((a,b)=>a.inicio.localeCompare(b.inicio)):[v];
+   const pdf=window.PCPVisitas.pdf(chave==='diario'?'Simulação diária de saídas':'Simulação de saída','O.S. '+o.numero+' · '+(o.cliente||'')+' · '+dataCurta(v.data),
+    lote.flatMap(a=>dados(s,a)),ui.ctx.agora);
+   const a=document.createElement('a');a.href=URL.createObjectURL(pdf);a.download='pcp-simulacao-'+chave+'-'+v.data+'.pdf';
+   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);return;
+  }
+  if(!ctx.pcp)return;
+  const valor=k=>box.querySelector('[name="'+k+'"]')?.value||'';
+  const marcados=k=>Array.from(box.querySelectorAll('[name="'+k+'"]:checked'),x=>x.value);
+  const qtd=valor('qtd')===''?null:Number(valor('qtd'));
+  const cmd={tipo:op,osId:os,...(id?{id,revisao:v.revisao}:{})};
+  if(chave==='planejar'){
+   for(const k of ['data','inicio','fim','local','acesso','equipeId','veiculoId','liderId','motoristaId'])cmd[k]=valor(k);
+   cmd.pessoas=[...new Set([...marcados('pessoas'),cmd.liderId,cmd.motoristaId].filter(Boolean))];
+   Object.assign(cmd,{itemId:box.dataset.item,assistencia:box.dataset.ref,qtd,deslocamento:Number(valor('deslocamento')),ferramentaIds:marcados('ferramentaIds')});
+  }
+  if(['kit','expedir'].includes(chave))cmd.separados=marcados('separados');
+  if(['atender','conferir'].includes(chave))Object.assign(cmd,{qtd,motivo:valor('motivo'),qualidade:!!marcados('qualidade').length});
+  if(chave==='voltar')cmd.devolucao=!!marcados('devolucao').length;
+  if(chave==='aceite')cmd.cliente=!!marcados('cliente').length;
+  if(chave==='cancelar'&&!confirm('Cancelar este plano e devolver o saldo simulado?'))return;
+  await executar(cmd);
+ }
+ return {tela,acao};
+})();
+function ajustarMembros208(box){
+ const equipe=by(ui.s.resumoSaidas208.equipes,box.querySelector('[name=equipeId]')?.value);
+ const validos=new Set(equipe.pessoas||[]);
+ for(const x of box.querySelectorAll('input[name=pessoas],select[name=liderId] option,select[name=motoristaId] option')){
+  if(!x.value)continue;
+  const omitir=!equipe.simulado&&!validos.has(x.value);
+  if(x.tagName==='OPTION'){x.disabled=omitir;x.hidden=omitir;if(omitir&&x.selected)x.parentElement.value=''}
+  else{x.disabled=omitir;x.closest('label').hidden=omitir;if(omitir)x.checked=false}
+ }
+}
+function painelSaidas208(s,ctx,o){return saidaTela208.tela(s,ctx,o)}
+async function acaoSaidas208(op,id,el){return saidaTela208.acao(op,id,el)}
+
+
+// Central do PCP. Os cálculos usam a revisão já recebida. Nenhuma decisão altera a fila.
+const central208=(()=>{
+ const pode=c=>!!c&&!c.posto&&(c.pcp===true||c.gestao===true);
+ const arr=a=>Array.isArray(a)?a:[];
+ const emDia=ms=>Number.isFinite(ms)&&Math.abs(ms-10800000)<=8640000000000000?new Date(ms-10800000).toISOString().slice(0,10):'';
+ const valida=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+ const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+ const cent=v=>Number.isSafeInteger(v)&&v>=0;
+ const moeda=v=>cent(v)?brl.format(v/100):'Não apurado';
+ const chave=(o,i)=>JSON.stringify([o,i]);
+ const unir=(map,k,x)=>{if(!map.has(k))map.set(k,[]);map.get(k).push(x)};
+ const ordens=tt=>new Set(tt.map(t=>t.osId)).size;
+ const espera=t=>t.tempo?.espera||0;
+ const antigo=(a,b)=>espera(b)-espera(a)||String(a.id).localeCompare(String(b.id));
+ const exclusivo=lista=>lista?.length===1?lista[0]:null;
+ const cod=x=>typeof x==='string'&&x.trim().length>0;
+ // O saldo líquido do item já vem rateado na origem. Sem vínculo unívoco não há inferência.
+ function financeiro(abertas,retidas,base){
+  const itens=new Map(),porOs=new Map(),fatos=new Map(),impedimentos=new Map();
+  for(const o of abertas){
+   unir(porOs,o.id,o);
+   for(const i of arr(o.itens))unir(itens,chave(o.id,i.id),i);
+  }
+  for(const f of arr(base))if(f&&cod(f.osId)&&cod(f.itemId))unir(fatos,chave(f.osId,f.itemId),f);
+  for(const t of retidas)unir(impedimentos,chave(t.osId,t.itemId),t);
+  const linhas=[],grupos=new Map();
+  for(const k of new Set([...itens.keys(),...impedimentos.keys()])){
+   const [osId,itemId]=JSON.parse(k),o=exclusivo(porOs.get(osId)),item=exclusivo(itens.get(k));
+   const f=o&&!o.bloqueada&&item&&exclusivo(fatos.get(k));
+   const linha={osId,itemId,item,os:o,causas:(impedimentos.get(k)||[]).sort(antigo)};
+   for(const v of ['contratado','custo','faturado','recebido','saldo']){
+    const x=f?f[v+'Centavos']:null;
+    linha[v]=cent(x)?x:null;
+   }
+   if(linha.contratado!==null&&linha.saldo>linha.contratado)linha.saldo=null;
+   if(linha.contratado!==null&&linha.faturado!==null&&linha.contratado>=linha.faturado)linha.aFaturar=linha.contratado-linha.faturado;
+   linhas.push(linha);
+   if(linha.causas.length)unir(grupos,linha.causas[0].setorId,linha);
+  }
+  const soma=(lista,campo)=>{
+   let valor=0,n=0;
+   for(const x of lista)if(cent(x[campo])){valor+=x[campo];n++}
+   return {valor:n&&cent(valor)?valor:null,n,total:lista.length};
+  };
+  const parados=linhas.filter(x=>x.causas.length);
+  return {linhas,parados,grupos:Array.from(grupos,([setor,itens])=>({setor,itens,saldo:soma(itens,'saldo')})),
+   saldo:soma(parados,'saldo'),investido:soma(parados,'custo'),contratado:soma(linhas,'contratado'),
+   custo:soma(linhas,'custo'),faturado:soma(linhas,'faturado'),recebido:soma(linhas,'recebido'),aFaturar:soma(linhas,'aFaturar')};
+ }
+ function dados(s,c){
+  if(!pode(c)||!s)return null;
+  const hoje=emDia(c.agora),fim=emDia(c.agora+6*86400000);
+  const abertas=arr(s.os).filter(o=>!o.encerrada&&!o.cancelada);
+  const mapa=new Map(abertas.map(o=>[o.id,o]));
+  const conhecidas=new Set(arr(s.os).filter(o=>!o.cancelada).map(o=>o.id));
+  const validas=arr(s.tarefas).filter(t=>t.estado!=='cancelada'&&conhecidas.has(t.osId));
+  const ativas=validas.filter(t=>mapa.has(t.osId)&&t.estado!=='concluida');
+  const agora=ativas.filter(t=>t.estado!=='prevista');
+  const fila=agora.filter(t=>t.estado==='fila');
+  const acompanhamento=t=>t.estado==='espera'&&(t.saida||/execução fora do piloto/i.test(t.motivo||''));
+  const retidas=agora.filter(t=>t.estado==='retrabalho'||(t.estado==='espera'&&!acompanhamento(t))).sort(antigo);
+  const retidos=new Set(retidas.map(t=>t.id));
+  const impedidas=new Set(retidas.map(t=>t.osId));
+  const comPrazo=abertas.filter(o=>valida(o.prazo)),atrasadas=comPrazo.filter(o=>o.prazo<hoje);
+  const vencidas=new Set(atrasadas.map(o=>o.id));
+  const semana=comPrazo.filter(o=>o.prazo>=hoje&&o.prazo<=fim);
+  const excesso=new Set(retidas.filter(t=>s.limites?.[t.setorId]>0&&espera(t)>s.limites[t.setorId]*3600000).map(t=>t.osId));
+  const risco=abertas.filter(o=>!vencidas.has(o.id)&&(excesso.has(o.id)||(impedidas.has(o.id)&&valida(o.prazo)&&o.prazo<=fim)));
+  const finalizadas=validas.filter(t=>t.estado==='concluida'&&hoje&&emDia(t.fim)===hoje);
+  const setores=new Map(),porMaquina=new Map(),material=new Map(),pendentes=new Map(),ta=new Map(ativas.map(t=>[t.id,t]));
+  for(const t of agora){
+   unir(setores,t.setorId,t);
+   if(t.maquinaPlanejadaId||t.maquinaId)unir(porMaquina,t.maquinaPlanejadaId||t.maquinaId,t);
+  }
+  for(const m of arr(s.materiais)){
+   const t=ta.get(m.tarefaId);
+   if(t&&m.falta>0&&cod(m.codigo)){
+    if(!material.has(m.codigo))material.set(m.codigo,new Map());
+    material.get(m.codigo).set(t.id,t);
+   }
+  }
+  for(const t of retidas)unir(pendentes,t.setorId,t);
+  const maiores=Array.from(pendentes,([setor,tt])=>({setor,tt,n:ordens(tt)})).sort((a,b)=>b.n-a.n||antigo(a.tt[0],b.tt[0]));
+  const faltas=Array.from(material,([codigo,reg])=>({codigo,tt:[...reg.values()]})).sort((a,b)=>ordens(b.tt)-ordens(a.tt));
+  const prioridade=[...retidas].sort((a,b)=>Number(vencidas.has(b.osId))-Number(vencidas.has(a.osId))||
+   Number(b.estado==='retrabalho')-Number(a.estado==='retrabalho')||Number(!!b.prioridade)-Number(!!a.prioridade)||antigo(a,b));
+  const grupos={abertas,liberar:abertas.filter(o=>!o.liberada),atrasadas,risco,semana,
+   semPrazo:abertas.filter(o=>!valida(o.prazo)),fila,retidas,finalizadas,
+   retrabalho:agora.filter(t=>t.estado==='retrabalho'),conferencia:agora.filter(t=>t.conferencia),
+   compras:agora.filter(t=>['compras','recebimento'].includes(t.setorId)),
+   montar:fila.filter(t=>['letras','montagem-letras','portas'].includes(t.setorId)),
+   saidas:agora.filter(acompanhamento),instalacao:ativas.filter(t=>t.saida==='instalacao'||t.grupo==='Instalação'),
+   gargalo:maiores[0]?.tt||[],material:faltas[0]?.tt||[],prioridade};
+  return {hoje,fim,abertas,agora,ativas,mapa,setores,porMaquina,maiores,faltas,grupos,retidos,
+   f:c.gestao===true?financeiro(abertas,retidas,s.financeiro208):null};
+ }
+ const modelos=[
+  ['prazo','Prazo comercial',['Minutos líquidos por turno','Fila anterior em minutos','Novo pedido em minutos'],'Uma linha em série, com turnos iguais. Considere a preparação. O resultado não inclui dias sem expediente, compras ou transporte.'],
+  ['urgente','Pedido urgente',['Minutos do pedido com preparo','Janela disponível em minutos'],'Considere a urgência no início da janela. As etapas alocadas na máquina deslocam-se pelo mesmo intervalo, sem reordenar as demais.'],
+  ['contratar','Contratação',['Capacidade atual em min/dia','Ganho líquido em min/dia','Limite da etapa seguinte em min/dia'],'Informe o ganho já descontando treinamento e supervisão. Os tempos devem ser equivalentes para o mesmo produto.'],
+  ['maquina','Nova máquina',['Capacidade atual em min/dia','Ganho líquido em min/dia','Limite da etapa seguinte em min/dia'],'Informe o ganho com operador, preparação e material disponíveis. A comparação considera apenas duas etapas sucessivas do mesmo produto.'],
+  ['equipe','Instalação',['Equipes habilitadas','Equipes adicionais','Veículos disponíveis','Visitas por equipe no dia'],'Um veículo por equipe e visitas equivalentes, com deslocamento incluído. Ferramentas, segurança e acesso ao local exigem confirmação.'],
+  ['parada','Manutenção',['Minutos de indisponibilidade','Janela disponível em minutos'],'Simula uma parada no início da janela e desloca toda a fila programada. Não prevê remanejamento ou dependências em outros postos.'],
+  ['faturar','Faturamento',['Percentual a faturar no período'],'Aplique uma fração sobre contratado menos faturado dos mesmos itens com ambos os valores conhecidos. Sem previsão de recebimento ou autorização para emitir nota.']
+ ];
+ // Cenários locais, com parâmetros explícitos. Nenhum parâmetro é tempo apontado pelo operador.
+ function simular(id,v,maquina,s,d){
+  const def=modelos.find(a=>a[0]===id);
+  if(!def||v.length!==def[2].length||!v.every(n=>cent(n)&&n<=1000000))return 'Informe números inteiros de 0 a 1.000.000 em todos os campos.';
+  const [a,b,c,e]=v;
+  if(id==='prazo'&&a>1440)return 'Um turno não pode exceder 1.440 minutos.';
+  if(id==='prazo')return !a||!c?'Informe um turno e um pedido com duração positiva.':Math.ceil((b+c)/a)+(b+c>a?' turnos':' turno')+' para '+(b+c)+' min de fila e pedido.';
+  if(id==='maquina'||id==='contratar'){
+   const ganho=Math.min(a+b,c)-Math.min(a,c);
+   return 'Ganho efetivo de '+ganho+' min/dia. '+(a+b>c?'A etapa seguinte limita o conjunto a '+c+' min/dia.':'Capacidade conjunta de '+(a+b)+' min/dia.');
+  }
+  if(id==='equipe'){
+   const atual=Math.min(a,c)*e,nova=Math.min(a+b,c)*e;
+   return 'De '+atual+' para '+nova+' visitas/dia. Ganho de '+(nova-atual)+'.'+(c<a+b?' A frota limita as equipes simultâneas.':'');
+  }
+  if(id==='faturar'){
+   if(a>100)return 'Use uma porcentagem de 0 a 100.';
+   const x=d.f?.aFaturar;
+   if(x?.valor==null||!cent(x.valor*100))return 'Sem base financeira segura para a estimativa.';
+   return 'Estimativa de '+moeda(Math.round(x.valor*a/100))+' sobre '+moeda(x.valor)+' com cobertura de '+x.n+' de '+x.total+' itens.';
+  }
+  if(!a||!b||!maquina)return 'Escolha a máquina e informe as durações positivas em minutos.';
+  const agenda=new Map(arr(s.previsao?.agenda).map(t=>[t.id,t]));
+  const tt=d.ativas.filter(t=>(t.maquinaPlanejadaId||t.maquinaId)===maquina),alocadas=tt.filter(t=>cent(agenda.get(t.id)?.fim));
+  if(!alocadas.length)return 'Sem etapas alocadas na previsão desta máquina. Confira responsáveis e impedimentos.';
+  const afetadas=alocadas.filter(t=>agenda.get(t.id).fim<=b&&agenda.get(t.id).fim+a>b);
+  const ordensAfetadas=[...new Set(afetadas.map(t=>d.mapa.get(t.osId)?.numero).filter(Boolean))];
+  return 'Deslocamento de '+a+' min sobre a fila teórica. '+afetadas.length+' etapa(s) passariam do limite da janela'+
+   (ordensAfetadas.length?' em O.S. '+ordensAfetadas.join(', '):'')+'. Cobertura de '+alocadas.length+' de '+tt.length+' etapas. A fila usa durações de referência, inclusive 60 min quando adotado o padrão do roteiro.';
+ }
+
+ const nomes={
+  abertas:'O.S. abertas',liberar:'Sem liberação',atrasadas:'Prazo vencido',risco:'Risco de atraso',semana:'Próximos 7 dias',
+  semPrazo:'Sem prazo válido',fila:'Etapas liberadas',retidas:'Bloqueadas',finalizadas:'Concluídas hoje',
+  retrabalho:'Retrabalho',conferencia:'Conferências',compras:'Compras e recebimento',montar:'Montagem liberada',
+  saidas:'Saídas e acompanhamento',instalacao:'Instalação no roteiro',gargalo:'Maior fila bloqueada',material:'Material em falta',prioridade:'Prioridade sugerida'
+ };
+ const cobertura=x=>x.n+' de '+x.total+' itens'+(x.n<x.total?' · parcial':'');
+ const titulo=(d,k)=>btn(nomes[k]+' · '+d.grupos[k].length,'central.lista',k,'fx-soft');
+ const tem=(d,k)=>d.grupos[k].length?titulo(d,k):tag(nomes[k]+' · 0');
+ const tituloOs=(o)=>'O.S. '+(o?.numero||'sem número');
+ const detalhe=(titulo,html)=>'<details class="fx-panel"><summary>'+h(titulo)+'</summary>'+html+'</details>';
+ const info=x=>'<p class="fx-muted">'+h(x)+'</p>';
+ function silk(s,d){
+  const topo=d.grupos.prioridade[0],maior=d.maiores[0],falta=d.faltas[0];
+  let html='';
+  if(topo){
+   const setor=localDoCartao(s,topo.setorId),o=d.mapa.get(topo.osId);
+   const recomendacao=topo.estado==='retrabalho'?'Avaliar a causa e decidir a correção antes de liberar a próxima etapa.':
+    ['compras','recebimento'].includes(topo.setorId)?'Conferir pedido, previsão e saldo do material com Compras.':
+    /JPG|prancha/i.test(topo.motivo||'')?'Verificar a revisão da arte e solicitar a aprovação do responsável.':
+    /máquina|operador/i.test(topo.motivo||'')?'Conferir compatibilidade, disponibilidade e habilitação no posto.':
+    'Verificar o impedimento com o setor e reavaliar a data prometida.';
+   html+='<div class="fx-list">'+tag('Prioridade sugerida','gold')+' <b>'+h(tituloOs(o)+' · '+setor)+'</b>'+
+    '<p>'+h(topo.motivo||topo.estado)+' · '+h(tempo(espera(topo)))+' em espera · Prazo '+h(dataCurta(o?.prazo))+'</p>'+
+    '<div class="fx-row fx-between"><span>'+h(recomendacao)+'</span>'+btn('Ver etapa','tarefa',topo.id,'fx-primary')+'</div></div>';
+  }
+  if(maior)html+='<div class="fx-list fx-row fx-between"><span>'+h(localDoCartao(s,maior.setor))+' concentra bloqueios de '+maior.n+' O.S.</span>'+titulo(d,'gargalo')+'</div>';
+  if(falta)html+='<div class="fx-list fx-row fx-between"><span>Conferir o material '+h(falta.codigo)+' em '+ordens(falta.tt)+' O.S. com falta registrada.</span>'+titulo(d,'material')+'</div>';
+  if(!topo&&d.grupos.atrasadas.length)html+='<div class="fx-list fx-row fx-between">Verifique as ordens vencidas que continuam abertas.'+titulo(d,'atrasadas')+'</div>';
+  return painel(barra('Silk · O que resolver primeiro',tag('Regras do PCP','blue'))+
+   (html||info('Sem bloqueios identificados nos cartões avaliados. Confira a cobertura da carteira.'))+
+   info('Ordem sugerida entre os bloqueios, por prazo vencido, retrabalho, prioridade marcada e maior espera. A maior fila usa O.S. distintas. A recomendação mantém a programação atual.')+
+   (topo?titulo(d,'prioridade'):''));
+ }
+ function parteFinancas(d){
+  const f=d.f;
+  if(!f)return '';
+  const valor=(nome,obj)=>'<div><small>'+h(nome)+'</small><strong>'+h(moeda(obj.valor))+'</strong><small>'+h(cobertura(obj))+'</small></div>';
+  return painel(barra('Finanças · Dinheiro parado',btn('Ver itens','central.lista','parados','fx-soft'))+
+   (f.parados.length?'<div class="fx-nums">'+valor('Saldo comercial bloqueado',f.saldo)+valor('Custo registrado nesses itens',f.investido)+'</div>':
+    info('Nenhum item com bloqueio operacional identificado neste recorte.'))+
+   f.grupos.map(g=>'<div class="fx-list fx-row fx-between"><b>'+h(g.nome)+'</b><span>'+h(cobertura(g.saldo))+'</span><b>'+h(moeda(g.saldo.valor))+'</b></div>').join('')+
+   info('Saldo líquido de produção informado por item, uma vez. Em caso de bloqueios simultâneos, o de maior espera recebe o valor. O ID da etapa desempata. Custo registrado é mostrado à parte. Sem vínculo e rateio seguros, o valor fica fora da soma.')+
+   barra('Carteira em aberto',btn('Ver composição','central.lista','linhas','fx-link'))+
+   '<div class="fx-nums">'+valor('Contratado',f.contratado)+valor('Custo registrado',f.custo)+valor('Faturado',f.faturado)+valor('Recebido',f.recebido)+'</div>'+
+   info('Somas independentes dos itens com valor confirmado na posição financeira da carteira do PCP. As coberturas podem diferir. Sem base de custos completa, a margem permanece a apurar.'));
+ }
+ function simuladores(s,c){
+  const opcoes=arr(s.maquinas).map(m=>({id:m.id,nome:nomeFila(m)}));
+  return detalhe('Simular mudanças de capacidade e prazo',
+   info('Cenários hipotéticos. Usam somente as premissas abaixo e, quando indicado, a fila teórica atual. Nenhum dado é gravado.')+
+   modelos.filter(([k])=>k!=='faturar'||c.gestao===true).map(([k,titulo,campos,nota])=>
+    '<details class="fx-list" data-cenario="'+k+'"><summary>'+h(titulo)+'</summary>'+info(nota)+
+    '<div class="fx-grid">'+(['parada','urgente'].includes(k)?campo('Máquina',sel('recurso208',opcoes)):'')+
+    campos.map(rotulo=>campo(rotulo,input('param208','','number','min="0" max="1000000" step="1" inputmode="numeric"'))).join('')+'</div>'+
+    '<div class="fx-row">'+btn('Simular','central.simular',k,'fx-soft')+'<output aria-live="polite"></output></div></details>').join(''));
+ }
+ function exibir(s,c){
+  const d=dados(s,c);
+  if(!d)return '';
+  const g=d.grupos;
+  if(d.f)for(const grupo of d.f.grupos)grupo.nome=localDoCartao(s,grupo.setor);
+  const revisao='Consulta de '+data(c.agora)+' · Brasília'+(cent(s.versao)?' · Revisão '+s.versao:'');
+  const maquinas=arr(s.maquinas),habilitadas=maquinas.filter(m=>m.disponivel&&m.setores?.length);
+  const pessoas=new Set(arr(s.pessoas).filter(p=>p.ativo).map(p=>p.id));
+  const comAcesso=new Set(arr(s.operadoresQuadro).filter(v=>v.executar&&pessoas.has(v.pessoaId)&&(!v.ate||v.ate>c.agora)).map(v=>v.pessoaId));
+  const concluidas=g.finalizadas.filter(t=>!t.reinspecao&&!arr(t.passagens).some(p=>p.ocorrencia));
+  const vis=arr(s.visitas).filter(v=>v.data>=d.hoje&&v.data<=d.fim&&!v.cancelada&&!v.retorno&&d.mapa.has(v.osId));
+  const origens=new Set(arr(s.os).map(o=>o.origemId));
+  const candidatas=arr(s.pedidos).filter(p=>!p.bloqueada&&(s.produtos209?p.itens?.length>0:p.itens?.length===1)&&!origens.has(p.origemId));
+  const resumo=barra('Carteira de produção',btn('Modo TV','central.tv','','fx-primary'))+
+   info(revisao+' · '+(s.fontes?.origem||'Fluxo do PCP')+(s.fontes?.em?' · Fonte de '+data(s.fontes.em):' · Data da fonte indisponível'))+
+   (s.piloto?info('O painel mede as O.S. planejadas no piloto. As filas externas de acompanhamento ficam fora da medição de bloqueios da fábrica.'):'')+
+   (candidatas.length?painel(barra('A planejar · '+candidatas.length,btn('Ver candidatas','nova','','fx-soft'))+info('Pedidos do ERP fora dos totais abaixo até entrar no roteiro.')):'');
+  const vendas=painel(barra('Vendas · Prazos da carteira',tag('Até '+dataCurta(d.fim),'blue'))+
+   '<div class="fx-row">'+['abertas','liberar','atrasadas','risco','semana','semPrazo'].map(k=>tem(d,k)).join('')+'</div>'+
+   info('Cada grupo conta as O.S. abertas uma vez. O atraso começa no dia seguinte ao prazo. Risco indica espera acima do limite ou bloqueio com prazo entre hoje e os próximos seis dias. As categorias podem se sobrepor. '+(g.abertas.length-g.semPrazo.length)+' de '+g.abertas.length+' com prazo válido.'));
+  const recursos=maquinas.length?detalhe('Filas por máquina · '+maquinas.length+' no cadastro',
+   info('Etapas atuais por equipamento, sem incluir etapas futuras. Uma máquina liberada pode estar ocupada.')+
+   maquinas.map(m=>{
+    const tt=d.porMaquina.get(m.id)||[];
+    return '<div class="fx-list fx-row fx-between"><b>'+h(nomeFila(m))+'</b>'+tag(m.disponivel&&m.setores?.length?'Liberada':'Sem liberação',m.disponivel&&m.setores?.length?'mint':'gray')+
+     (tt.length?btn('Ver etapas · '+tt.length,'central.maquina',JSON.stringify([m.id,0]),'fx-soft'):tag('Sem etapas'))+'</div>';
+   }).join('')):'';
+  const operacao=painel(barra('Operação · Agora',btn('Ver indicadores','nav','metricas','fx-link'))+
+   '<div class="fx-row">'+['fila','retidas','retrabalho','conferencia','finalizadas','compras','montar','instalacao','saidas'].map(k=>tem(d,k)).join('')+'</div>'+
+   info('Cada indicador conta etapas. Instalação inclui etapas futuras do roteiro. Saídas e acompanhamento podem incluir previsão de entrega. A conclusão de uma etapa não comprova entrega física.')+
+   '<div class="fx-nums">'+linha('Máquinas liberadas',habilitadas.length+' de '+maquinas.length)+linha('Pessoas com acesso de execução',comAcesso.size)+
+   linha('Concluídas hoje sem retrabalho registrado',g.finalizadas.length?concluidas.length+' de '+g.finalizadas.length:'Sem conclusões')+
+   linha('Visitas da semana no fluxo',s.piloto?'Fora do piloto':vis.length)+'</div>'+
+   info('Máquinas vinculadas e disponíveis no cadastro. Pessoas ativas distintas com permissão de execução. As horas livres dependem da escala. Tempo em espera é tempo corrido, separado do tempo de trabalho.'));
+  const avisos=[];
+  for(const x of arr(s.resumoCompras208)){
+   const espera=x.linhas.filter(l=>l.separada<l.necessaria);
+   const atraso=x.limite&&(x.limite<d.hoje||x.cotacao?.chegada>x.limite);
+   if(espera.length)avisos.push({id:'compras',alerta:!!(atraso||x.pendente),texto:x.material+' · '+ordens(espera)+' O.S. · '+(x.pendente?'Rever vínculo':x.aComprar?'Falta pedir':x.transito?'Aguardando fornecedor':'Separar material')+(x.limite?' · '+dataCurta(x.limite):'')});
+  }
+  for(const x of arr(s.resumoKits?.itens)){
+   if(!x.trava&&!x.reparos&&!x.aptas&&!x.conferir&&!x.embalar&&!x.separar)continue;
+   const detalhe=x.trava||(x.reparos?'Repor ou refazer posições':x.aptas?x.aptas+' para montar':x.conferir?'Conferir montagem':x.embalar?'Embalar':'Separar volumes');
+   avisos.push({id:'kits',osId:x.osId,alerta:!!(x.trava||x.reparos),texto:'O.S. '+by(s.os,x.osId).numero+' · Item '+x.itemId+' · '+detalhe});
+  }
+  for(const x of arr(s.saidas208)){
+   if(x.cancelada||x.aceite&&(x.retorno||x.destino==='retirada'))continue;
+   const pendencia=x.atendimento&&!x.conferencia?'Conferir atendimento':x.partida&&x.atendimento&&!x.retorno&&x.destino!=='retirada'?'Conferir retorno':x.conferencia?'Ver aceite e saldo':x.partida?'Em atendimento':'Preparar saída';
+   avisos.push({id:'saidas',osId:x.osId,alerta:x.data<d.hoje,texto:'O.S. '+by(s.os,x.osId).numero+' · '+pendencia+' · '+dataCurta(x.data)});
+  }
+  const sinal=av=>'<div class="fx-row fx-between fx-list">'+tag(av.texto,av.alerta?'gold':'blue')+btn('Abrir '+({compras:'Compras',kits:'lotes',saidas:'saída'})[av.id],'central.plano',JSON.stringify([av.id,av.osId||'']),'fx-soft')+'</div>';
+  avisos.sort((a,b)=>Number(b.alerta)-Number(a.alerta));
+  const planos=avisos.length?painel(barra('Pendências dos planos',tag(avisos.length,'gold'))+
+   avisos.slice(0,3).map(sinal).join('')+(avisos.length>3?detalhe('Mais '+(avisos.length-3)+' avisos',avisos.slice(3).map(sinal).join('')):'')+
+   info('As pendências de planejamento ficam fora das baixas e dos bloqueios reais.')):'';
+  return '<div class="fx-central">'+resumo+planos+vendas+silk(s,d)+operacao+recursos+parteFinancas(d)+simuladores(s,c)+'</div>';
+ }
+ // A TV recebe só contagens e textos fixos. Nem o nome de um setor é lido de texto livre.
+ function tv(s,c){
+  if(!pode(c)||!s)return '';
+  const d=dados(s,{...c,gestao:false,pcp:true}),g=d.grupos;
+  const setores=new Map(mapaAtual().map(x=>[x.id,x.nome]));
+  setores.set('router','Corte');setores.set('uv','Brindes');
+  return '<div class="fx-tv" data-central-tv>'+barra('Impresilk · Produção',tag('Posição de '+data(c.agora)+' · Brasília','blue'))+
+   '<div class="fx-nums">'+linha('Liberadas',g.fila.length)+linha('Prioridade na fila',g.fila.filter(t=>t.prioridade).length)+linha('Bloqueadas',g.retidas.length)+linha('Retrabalho',g.retrabalho.length)+linha('Concluídas hoje',g.finalizadas.length)+'</div>'+
+   '<div class="fx-grid">'+Array.from(d.setores,([k,tt])=>painel(barra(setores.get(k)||'Outra fila',tag(tt.length))+
+    '<div class="fx-row">'+tag('Liberadas · '+tt.filter(t=>t.estado==='fila').length,'mint')+
+    tag('Bloqueadas · '+tt.filter(t=>d.retidos.has(t.id)).length,'gold')+tag('Acompanhar · '+tt.filter(t=>t.estado!=='fila'&&!d.retidos.has(t.id)).length)+'</div>')).join('')+'</div>'+
+   info('Etapas por setor. As categorias podem se sobrepor. Confira o horário da última consulta.')+'</div>';
+ }
+
+ function lista(s,d,id,inicio,maquina=''){
+  const financeiros=['parados','linhas'].includes(id);
+  const linhas=maquina?d.porMaquina.get(maquina):financeiros?d.f?.[id]:Object.hasOwn(nomes,id)?d.grupos[id]:null;
+  if(!Array.isArray(linhas))return '';
+  const cab=maquina?nomeFila(by(s.maquinas,maquina)):financeiros?(id==='parados'?'Composição do saldo bloqueado':'Posição dos itens'):nomes[id];
+  const lote=25,ini=Math.min(inicio,Math.max(0,Math.floor((linhas.length-1)/lote)*lote));
+  const paginar=(texto,pag)=>maquina?btn(texto,'central.maquina',JSON.stringify([maquina,pag])):btn(texto,'central.lista',id+'/'+pag);
+  const os=new Map(arr(s.os).map(o=>[o.id,o]));
+  const etapas=new Map();
+  for(const t of d.agora)unir(etapas,t.osId,t);
+  const botao=o=>o?btn(tituloOs(o),'central.os',o.id,'fx-soft'):tag('Vínculo pendente','gold');
+  return '<h2>'+h(cab)+'</h2>'+info(linhas.length?'Mostrando '+(ini+1)+' a '+Math.min(ini+lote,linhas.length)+' de '+linhas.length:'Sem registros.')+
+   linhas.slice(ini,ini+lote).map(x=>{
+    if(financeiros){
+     return '<div class="fx-list">'+botao(x.os)+' <b>'+h(x.item?.nome||x.itemId||'Item sem vínculo')+'</b>'+
+      (id==='parados'?info('Saldo bloqueado · '+moeda(x.saldo)+' · Custo registrado · '+moeda(x.custo))+
+       x.causas.map((t,i)=>btn((i?'Outra causa · ':'Principal · ')+localDoCartao(s,t.setorId)+' · '+(t.motivo||t.estado),'central.etapa',t.id,'fx-link')).join(' '):
+       info('Contratado · '+moeda(x.contratado)+' · Custo · '+moeda(x.custo)+' · Faturado · '+moeda(x.faturado)+' · Recebido · '+moeda(x.recebido)))+'</div>';
+    }
+    const ordem=x.osId?os.get(x.osId):x;
+    const tt=x.osId?[x]:etapas.get(x.id)||[];
+    return '<div class="fx-list">'+botao(ordem)+' '+tag('Prazo · '+dataCurta(ordem?.prazo))+
+     tt.map(t=>'<div>'+btn(localDoCartao(s,t.setorId)+' · '+t.nome,'central.etapa',t.id,'fx-link')+
+      '<small>'+h((t.motivo||estados[t.estado]||t.estado)+(espera(t)?' · '+tempo(espera(t))+' de espera':''))+'</small></div>').join('')+'</div>';
+   }).join('')+
+   '<div class="fx-row">'+(ini?paginar('Anteriores',ini-lote):'')+
+   (ini+lote<linhas.length?paginar('Próximos',ini+lote):'')+'</div>';
+ }
+ function agir(op,id,el){
+  const {s,ctx}=ui;
+  if(!pode(ctx)||!s||rota!=='central')return;
+  if(op==='central.plano'){
+   const [aba,oid]=JSON.parse(id);
+   if(['compras','kits','saidas'].includes(aba)&&(!oid||by(s.os,oid).id))return abrir(aba,oid||osId);
+   return aviso('Atualize os planos antes de continuar.');
+  }
+  if(op==='central.tv')return modal(tv(s,ctx));
+  if(op==='central.lista'||op==='central.maquina'){
+   const [k,offset]=String(id).split('/');
+   let maquina='',inicio=cent(Number(offset))?Number(offset):0;
+   if(op==='central.maquina'){
+    let par;
+    try{par=JSON.parse(id)}catch{return}
+    if(!Array.isArray(par)||!by(s.maquinas,par[0]).id||!cent(par[1]))return;
+    [maquina,inicio]=par;
+   }
+   const html=lista(s,dados(s,ctx),maquina?'':k,inicio,maquina);
+   if(!html)return;
+   if(raiz.querySelector('dialog').open)fechar();
+   modal(html);raiz.querySelector('dialog').scrollTop=0;return;
+  }
+  if(op==='central.etapa'||op==='central.os'){
+   const t=op==='central.etapa'?by(s.tarefas,id):null,o=by(s.os,t?t.osId:id);
+   if(!o.id)return;
+   fechar();filtro='';filaSetor='';ramo='central';return abrir(t?'tarefa':'quadro',o.id,t?.id||'');
+  }
+  if(op==='central.simular'){
+   if(id==='faturar'&&!ctx.gestao)return;
+   const caixa=el?.closest('[data-cenario]');
+   if(!caixa||caixa.dataset.cenario!==id)return;
+   const valores=Array.from(caixa.querySelectorAll('[name=param208]'),i=>i.value.trim()===''?NaN:Number(i.value));
+   caixa.querySelector('output').textContent=simular(id,valores,caixa.querySelector('[name=recurso208]')?.value,s,dados(s,ctx));
+  }
+ }
+ return {dados,financeiro,simular,tv,lista,exibir,agir};
+})();
+function painelGestao208(s,ctx,o){return central208.exibir(s,ctx)}
+async function acaoGestao208(op,id,el){return central208.agir(op,id,el)}
+function atualizarTV208(r){
+ const tv=raiz?.querySelector('dialog[open] [data-central-tv]');
+ if(!tv)return false;
+ if(!r?.s||r.ctx?.id!==ui.ctx?.id||r.ctx?.gestao!==ui.ctx?.gestao||r.ctx?.pcp!==ui.ctx?.pcp||r.s.versao<ui.s.versao){
+  tv.textContent='Consulta interrompida. Verifique o acesso e atualize a tela.';return false;
+ }
+ tv.outerHTML=central208.tv(r.s,r.ctx);return true;
+}
+
+// Biblioteca do PCP. As sugestões montam apenas um rascunho do editor.
+// As frentes em paralelo são sempre lidas do catálogo do motor.
+const familiasBiblioteca208=[
+ ['fachada','Fachada ACM',/\bfachadas?\b/,'medicao arte router acm letras','Medida final, projeto e compra de perfis se houver falta. Integrar estrutura e revestimento antes da instalação.'],
+ ['veiculo','Adesivação de veículos',/\b(veicul\w*|carro\w*|frota|envelopamento|caminhao|caminhonete|van|moto)\b/,'medicao arte impressao recorte acabamento externo','Medir o veículo, validar a arte por face e prever janela para aplicação e conferência.'],
+ ['assistencia','Manutenção externa',/\b(manutencao|assistencia|garantia|reparo)\b/,'medicao estoque externo','Vincular a origem e o diagnóstico. Confirmar material, acesso, equipe e agenda do retorno.'],
+ ['terceiro','Terceirizado',/\b(terceiriz\w*|subcontrat\w*|terceiro)\b/,'arte compras terceiro recebimento','Especificar a peça e o aceite do fornecedor. Confirmar o destino após o recebimento.'],
+ ['totem','Totem',/\btote[mn]s?\b/,'medicao arte serralheria router acm letras','A estrutura e o revestimento se encontram na montagem. Confirmar fixação e instalação.'],
+ ['display','Display',/\b(display\w*|expositor\w*)\b/,'acrilicos impressao letras','Conferir a base, a impressão e o encaixe. Preparar a arte e a revisão antes do corte.'],
+ ['trofeu','Troféu',/\btrofeu\w*\b/,'arte router uv letras','Identificar cada nome e colocação. Conferir base e personalização antes da montagem.'],
+ ['luminoso','Letra iluminada',/\bletras?\b.*\b(luz|leds?|iluminad\w*|luminosa\w*|retroiluminad\w*)\b/,'@luminoso','Validar projeto, componentes por posição, alimentação e teste do conjunto antes da conferência.'],
+ ['pvc','Letra em PVC',/\bletras?\b.*\bpvc\b/,'arte router acabamento pintura','Conferir espessura, ferramenta, acabamento e cura. Validar o processo de corte com o responsável técnico.'],
+ ['acrilica','Letras em acrílico',/\bletras?\b.*\bacrilic\w*\b/,'arte acrilicos acabamento letras','Conferir corte, dobra, colagem e tempo técnico de cura quando aplicáveis.'],
+ ['caixa','Letra caixa',/\bletras?\b.*\b(caixa\w*|inox|metal\w*)\b/,'arte router corpo pintura montagem-letras','Unir corpo, frente e fundo por posição. Conferir soldagem e cura antes de montar.'],
+ ['placa','Placas de sinalização',/\b(placas?|sinalizacao|sinaletica)\b/,'arte impressao router acabamento','Confirmar base, desenho, furação, recorte e acabamento. Ajustar o roteiro se a base vier pronta.'],
+ ['brinde','Brinde personalizado',/\b(brinde\w*|squeeze\w*|caneca\w*|chaveiro\w*|garrafa\w*)\b/,'estoque arte amostra uv kit','Comprar apenas a falta. Vincular amostra, personalização e lote antes de embalar.'],
+ ['banner','Banner',/\b(banner\w*|banners?)\b/,'impressao acabamento','Arte aprovada antes da produção. Conferir acabamento, identificação e expedição.'],
+ ['lona','Lona',/\blonas?\b/,'impressao acabamento','Validar medidas e arte. Conferir reforços, bainha e ilhós quando previstos.'],
+ ['adesivo','Adesivo',/\b(adesiv\w*|vinil|etiqueta\w*)\b/,'impressao recorte acabamento','Validar revisão, material e perfil. Confirmar se existe recorte antes de manter a plotter.']
+].map(([id,nome,padrao,base,conferir])=>({id,nome,padrao,base,conferir}));
+function familiaBiblioteca208(i){
+ const n=normalizar(i?.nome);
+ const xs=familiasBiblioteca208.filter(f=>f.padrao.test(n));
+ const tipo=xs.find(f=>['assistencia','terceiro'].includes(f.id))||xs[0];
+ if(tipo?.id==='luminoso'&&/\b(sem|nao)\s+(luz|iluminacao|iluminad\w*|leds?)\b/.test(n))return xs.find(f=>['caixa','pvc','acrilica'].includes(f.id));
+ return tipo;
+}
+function modeloBiblioteca208(s,f,item){
+ const cat=s.catalogoCaminhos||{},n=normalizar(item?.nome);
+ let base=f.base;
+ if(f.id==='fachada'){
+  if(/letra/.test(n)&&/\b(leds?|iluminad\w*)\b/.test(n)&&!/\bsem\b/.test(n))base='@fachada-led';
+  else if(/impress|adesiv/.test(n))base='@fachada';
+ }
+ if(f.id==='display'&&/adesiv/.test(n))base='@display';
+ if(['lona','banner'].includes(f.id)&&/\b(estrutura|metalon|perfis|armada)\b/.test(n))base=/compra/.test(n)?'@lona-perfis':'@lona-armada';
+ if(f.id==='adesivo'&&/\bsem recorte\b/.test(n))base='impressao acabamento';
+ if(['lona','banner'].includes(f.id)&&base[0]!=='@'&&/\bsem acabamento\b/.test(n))base='impressao';
+ const paralelo=base[0]==='@'?by(cat.paralelos,base.slice(1)):null;
+ const passos=paralelo?paralelo.passos||[]:base.split(' ');
+ const ops=passos.map(k=>by(cat.operacoes,k));
+ const falta=!passos.length||passos.length>16||ops.some((op,j)=>!op.id||!op.setorId||j>0&&op.id===ops[j-1].id)||ops.at(-1)?.preparacao||
+  !!paralelo&&(!Array.isArray(paralelo.depende)||paralelo.depende.length!==passos.length||paralelo.componentes?.length!==passos.length||
+    paralelo.depende.some((ds,j)=>!Array.isArray(ds)||ds.some(v=>!Number.isInteger(v)||v<0||v>=j)));
+ const fora=[...new Set(ops.filter(p=>p.id&&!by(s.setores,p.setorId).id).map(p=>p.nome))];
+ return {passos,paralelo,ops,falta,fora};
+}
+function semelhantesBiblioteca208(s,o,i,f){
+ const familia=[],iguais=[],ciclos=[];
+ for(const ant of s.os||[]){
+  if(ant.id===o.id||ant.empresa!==o.empresa||ant.origemId&&ant.origemId===o.origemId||!ant.liberada||ant.bloqueada)continue;
+  for(const c of ant.caminhos||[]){
+   const p=by(ant.itens,c.itemId);
+   if(!p.id||familiaBiblioteca208(p)?.id!==f.id)continue;
+   const ts=s.tarefas.filter(t=>t.osId===ant.id&&t.itemId===p.id&&!t.saida&&t.estado!=='cancelada');
+   if(!Array.isArray(c.passos)||!c.passos.length||ts.length!==c.passos.length+1||ts.filter(t=>t.conferencia).length!==1||ts.some(t=>t.revisar||t.pendente||t.retrabalho||t.movimentos?.length))continue;
+   familia.push(c);
+   if(p.qtd!==i.qtd||ant.categoria!==o.categoria||normalizar(i.nome)!==normalizar(p.nome))continue;
+   iguais.push(c);
+   if(ts.some(t=>t.estado!=='concluida'||!Number.isFinite(t.fim)||!Number.isFinite(t.passagens?.[0]?.entrada)||t.passagens[0].entrada>t.fim))continue;
+   const fim=ts.find(t=>t.conferencia).fim;
+   if(ts.some(t=>t.fim>fim))continue;
+   const total=fim-Math.min(...ts.map(t=>t.passagens[0].entrada));
+   if(total>0)ciclos.push(total);
+  }
+ }
+ const rotas=new Set(iguais.map(c=>JSON.stringify([c.passos,c.paralelo])));
+ return {familia:familia.length,iguais:iguais.length,distintas:rotas.size,anterior:rotas.size===1?iguais[0]:null,n:ciclos.length,media:ciclos.length?ciclos.reduce((a,v)=>a+v,0)/ciclos.length:null};
+}
+// O padrão de 60 min do motor não constitui estimativa validada. Os pesos
+// abaixo são hipóteses informadas pelo PCP só nesta consulta.
+function esforcoBiblioteca208(minutos,dependencias,feitas){
+ if(!minutos.length||minutos.length!==dependencias.length||minutos.length!==feitas.length)return null;
+ const finais=[];
+ let total=0,pendente=0;
+ for(let j=0;j<minutos.length;j++){
+  const v=minutos[j],deps=dependencias[j];
+  if(!Number.isSafeInteger(v)||v<1||v>144000||!Array.isArray(deps)||deps.some(d=>!Number.isInteger(d)||d<0||d>=j))return null;
+  total+=v;
+  if(!feitas[j])pendente+=v;
+  finais.push(Math.max(0,...deps.map(d=>finais[d]))+(feitas[j]?0:v));
+ }
+ return {total,pendente,critico:Math.max(...finais),progresso:Math.floor((total-pendente)*100/total)};
+}
+function dadosBiblioteca208(s,ctx,o,f){
+ const item=o?.itens?.length===1?o.itens[0]:null;
+ const combina=!!item&&familiaBiblioteca208(item)?.id===f.id;
+ const m=modeloBiblioteca208(s,f,combina?item:null);
+ const ts=item?s.tarefas.filter(t=>t.osId===o.id&&t.itemId===item.id&&t.estado!=='cancelada'&&!t.saida):[];
+ const modoResumo=combina&&ts.length>0;
+ const pendentes=modoResumo?ts.map(t=>t.nome):[...m.ops.map((p,j)=>p.nome||m.passos[j]),'Conferência de produção'];
+ const deps=modoResumo?ts.map(t=>t.dependencias.map(id=>ts.findIndex(x=>x.id===id))):pendentes.map((_,j)=>m.paralelo?.depende?.[j]??(j?[j-1]:[]));
+ const feitas=modoResumo?ts.map(t=>t.estado==='concluida'&&!t.revisar&&!t.pendente&&!t.retrabalho):pendentes.map(()=>false);
+ const apto=!!(combina&&s.piloto&&ctx.pcp&&!ctx.posto&&o.id&&!o.bloqueada&&!o.liberada&&!o.encerrada&&
+  item.id&&Number.isSafeInteger(item.qtd)&&item.qtd>0&&['ADESIVOS','LONAS','LETRA CAIXA'].includes(o.categoria)&&
+  (o.categoria==='LETRA CAIXA'?['caixa','luminoso'].includes(f.id):o.categoria==='LONAS'?['lona','banner'].includes(f.id):f.id==='adesivo')&&
+  !m.falta&&!m.fora.length&&!o.caminhos?.length&&!ts.length&&!s.tarefas.some(t=>t.osId===o.id&&t.estado!=='cancelada')&&
+  s.catalogoCaminhos?.saidas?.length);
+ return {item,combina,m,modoResumo,pendentes,deps,feitas,apto};
+}
+function anteriorBiblioteca208(s,m,a){
+ const p=a?.anterior?.passos;
+ // Da experiência anterior importa somente a sequência. Não copiar a saída,
+ // a equipe, a prancha nem a aprovação de outra ordem.
+ if(!Array.isArray(p)||!p.length||p.length>16||a.anterior.paralelo||p.join()===m.passos.join())return null;
+ const ops=p.map(k=>by(s.catalogoCaminhos?.operacoes,k));
+ if(ops.some((t,j)=>!t.id||!by(s.setores,t.setorId).id||j&&p[j-1]===t.id)||ops.at(-1).preparacao)return null;
+ return p;
+}
+function biblioteca208(s,ctx,o){
+ if(ctx.posto||!(ctx.pcp||ctx.gestao))return '';
+ const i=o?.itens?.length===1?o.itens[0]:null,f=familiaBiblioteca208(i);
+ const ativas=s.tarefas.filter(t=>!['cancelada','concluida'].includes(t.estado)&&!by(s.os,t.osId).encerrada);
+ const maquinas=(s.maquinas||[]).filter(m=>m.disponivel&&m.setores?.some(k=>by(s.setores,k).id));
+ const suporte=linha('Ordens abertas',s.os.filter(x=>!x.encerrada).length)+linha('Em espera',ativas.filter(t=>t.estado==='espera').length)+
+  linha('Em retrabalho',ativas.filter(t=>t.estado==='retrabalho').length)+linha('Máquinas disponíveis',maquinas.length);
+ const intro=painel(barra('Biblioteca de roteiros',tag('16 famílias','blue'))+
+  '<p>'+h(i?'O.S. '+o.numero+' · '+i.nome+' · '+i.qtd+' un.':'Consulta antes da venda')+'</p>'+
+  (f?'<p><b>Sugestão pela descrição</b> · '+h(f.nome)+'</p>':avisoVazio(i?'Sem correspondência segura. Compare as famílias abaixo.':'Selecione uma ordem com um item para comparar o histórico.'))+
+  '<div class="fx-nums">'+suporte+'</div><small>Recorte atual do PCP. Antes de oferecer prazo, valide saldo de materiais, fila de máquinas, operador, equipe e agenda de instalação. Disponibilidade cadastrada não garante vaga.</small>');
+ const familias=f?[f,...familiasBiblioteca208.filter(x=>x!==f)]:familiasBiblioteca208;
+ const cards=familias.map(x=>{
+  const {m,combina,item,modoResumo,pendentes,apto}=dadosBiblioteca208(s,ctx,o,x);
+  const semelhantes=combina?semelhantesBiblioteca208(s,o,item,x):null;
+  let historico='';
+  if(semelhantes){
+   const a=semelhantes;
+   const uso=a.anterior?.passos?.map(k=>by(s.catalogoCaminhos?.operacoes,k).nome||'Etapa a validar').join(' → ');
+   historico='<p><b>Histórico liberado pelo PCP</b> · '+a.familia+' da família, '+a.iguais+' com a mesma descrição, categoria e quantidade.</p>'+
+    (a.distintas>1?'<p class="fx-note">Há caminhos diferentes para essa descrição. Confira as variações do projeto.</p>':uso?'<small>Sequência registrada · '+h(uso)+'</small>':'')+
+    (a.media?'<small>Da primeira entrada até a conferência · '+h(tempo(a.media))+' em média, com esperas. Base de '+a.n+(a.n===1?' ciclo.':' ciclos.')+'</small>':'<small>Sem ciclo completo comparável para prever duração.</small>');
+  }
+  const postos=m.ops.filter(p=>p.uso).map(p=>{
+   const possiveis=maquinas.filter(a=>a.uso===p.uso&&a.setores.includes(p.setorId));
+   const fila=ativas.filter(t=>t.setorId===p.setorId&&(t.usoRecurso||by(s.maquinas,t.maquinaId).uso||'impressao')===p.uso);
+   return p.nome+' · '+possiveis.length+' máq. disponíveis · '+fila.length+' cartões abertos';
+  });
+  const falta=m.falta?'Somente planejamento · Modelo incompleto. Confira a próxima operação com o PCP.':m.fora.length?'Somente planejamento · '+m.fora.join(', '):!apto&&!modoResumo?'Somente planejamento · Verifique o item e o escopo do piloto.':'';
+  const linhaRota=m.paralelo?.id&&!m.falta?m.paralelo.componentes.map((k,j)=>k+' · '+m.ops[j].nome+' ('+(m.paralelo.depende[j].length?'após '+m.paralelo.depende[j].map(d=>d+1).join(' e '):'início')+')'):[];
+  const caminhoTexto=!m.passos.length?'<p>Frentes aguardando catálogo do PCP.</p>':linhaRota.length?'<ol>'+linhaRota.map(p=>'<li>'+h(p)+'</li>').join('')+'</ol>':'<p>'+h(m.ops.map((p,j)=>p.nome||m.passos[j]).join(' → '))+'</p>';
+  const pesos=ctx.pcp&&!m.falta?'<details class="fx-list"><summary>Simular esforço '+(modoResumo?'do caminho gravado':'do modelo')+'</summary>'+
+   '<p class="fx-muted">Estime minutos por etapa para a quantidade inteira, incluindo a preparação. As estimativas ficam apenas nesta tela.</p>'+
+   '<div data-biblio-pesos>'+btn('Estimar etapas','biblio.pesos',x.id,'fx-soft')+'</div><div data-biblio-resultado role="status"></div></details>':'';
+  return '<details class="fx-panel" data-biblio-os="'+h(o?.id||'')+'" data-biblio-item="'+h(item?.id||'')+'" '+(combina?'open':'')+'><summary>'+h(x.nome)+'</summary>'+
+   '<small>'+(m.paralelo?.id?'Frentes em paralelo':'Caminho de referência')+'</small>'+caminhoTexto+'<p>'+h(x.conferir)+'</p>'+
+   (postos.length?'<small>'+h([...new Set(postos)].join(' • '))+'</small>':'')+historico+
+   (falta?'<p class="fx-note">'+h(falta)+'</p>':'')+
+   (apto?'<div class="fx-row">'+btn('Revisar no roteiro','biblio.usar',x.id,'fx-primary')+
+    (anteriorBiblioteca208(s,m,semelhantes)?btn('Revisar sequência anterior','biblio.anterior',x.id):'')+'</div>'+'<p class="fx-muted">Abre uma prévia. A saída e a gravação ficam com o PCP.</p>':'')+pesos+'</details>';
+ }).join('');
+ return intro+'<div class="fx-grid">'+cards+'</div>';
+}
+function acaoBiblioteca208(op,id,el){
+ const {s,ctx}=ui;
+ if(!ctx?.pcp||ctx.posto||ocupado||atraso||!el?.isConnected)return;
+ const area=el.closest('[data-biblio-os]'),f=by(familiasBiblioteca208,id),o=by(s.os,osId);
+ if(!area||!f.id||area.dataset.biblioOs!==(o.id||''))return aviso('Confira a ordem selecionada.');
+ const {apto,m,item,pendentes,deps,feitas}=dadosBiblioteca208(s,ctx,o,f);
+ if(area.dataset.biblioItem!==(item?.id||''))return aviso('Atualize o item da ordem.');
+ if(op==='biblio.pesos'){
+  area.querySelector('[data-biblio-pesos]').innerHTML='<div class="fx-grid">'+pendentes.map((p,j)=>campo((j+1)+' · '+p,input('minuto','','number','data-esforco min="1" max="144000" step="1"'))).join('')+'</div>'+
+   '<div class="fx-row">'+btn('Calcular cenário','biblio.calcular',f.id,'fx-soft')+'</div>';
+  area.querySelector('[data-esforco]')?.focus();return;
+ }
+ if(op==='biblio.calcular'){
+  const valores=Array.from(area.querySelectorAll('[data-esforco]'),e=>Number(e.value));
+  const x=valores.length===pendentes.length&&esforcoBiblioteca208(valores,deps,feitas);
+  const saida=area.querySelector('[data-biblio-resultado]');
+  saida.textContent=x?'Esforço total de '+tempo(x.total*60000)+' · '+tempo(x.pendente*60000)+' restantes · '+x.progresso+'% pelo esforço das etapas concluídas. Prazo mínimo teórico de '+tempo(x.critico*60000)+' sem filas, espera, saída ou conflitos de recursos.':'Preencha cada etapa com minutos inteiros positivos e confira as dependências.';
+  return;
+ }
+ if(!['biblio.usar','biblio.anterior'].includes(op)||!apto)return aviso('Modelo disponível somente para consulta.');
+ const plano=op==='biblio.anterior'?anteriorBiblioteca208(s,m,semelhantesBiblioteca208(s,o,item,f)):m.passos;
+ if(!plano)return aviso('Histórico insuficiente ou incompatível. Confira o caminho.');
+ if(caminho&&(caminho.passos?.length||caminho.saida)&&!confirm('Substituir o último rascunho pela sugestão deste item?'))return;
+ caminho={osId:o.id,itemId:item.id,passos:[...plano],saida:'',...(m.paralelo?.id?{paralelo:m.paralelo.id}:{})};
+ abrir('roteiro',o.id);
+}
+
+
+// A visão usa o cadastro autorizado e a projeção teórica do próprio fluxo.
+// Nenhuma sugestão de capacidade constitui liberação de um equipamento.
+const manutencaoTela208=(()=>{
+ const arr=x=>Array.isArray(x)?x:[];
+ const pode=c=>!!(c&&!c.posto&&(c.gestao||c.pcp));
+ const classes=[{id:'preventiva',nome:'Preventiva'},{id:'corretiva',nome:'Corretiva'},{id:'inspecao',nome:'Inspeção técnica'}];
+ const curta=m=>nomeFila(m)||m.nome||'Equipamento sem nome';
+ const setor=m=>m.uso?postoMaquina(m):m.setores?.[0];
+ const liberada=m=>m.disponivel===true&&arr(m.setores).includes(setor(m))&&!m.manutencao&&!m.emManutencao;
+ const vigente=(q,agora)=>!q.ate||q.ate>agora;
+ const nota=x=>'<p class="fx-muted">'+h(x)+'</p>';
+ const expande=(rotulo,html,aberto=false)=>'<details'+(aberto?' open':'')+'><summary>'+h(rotulo)+'</summary>'+html+'</details>';
+ const local=x=>new Date(x-10800000).toISOString().slice(0,16);
+ function pessoas(s,m,agora,t){
+  const qualificacoes=new Set(arr(s.qualificacoes).filter(q=>q.recurso===m.id&&vigente(q,agora)).map(q=>q.pessoaId));
+  return arr(s.pessoas).filter(p=>p.ativo&&qualificacoes.has(p.id)&&!p.desligado&&!p.idBloqueado&&
+   arr(s.operadoresQuadro||s.acessos).some(a=>a.pessoaId===p.id&&a.executar&&a.setorId===setor(m)&&vigente(a,agora)&&
+    (!a.maquinaId||a.maquinaId===m.id)&&!a.equipeId&&(!a.tarefaId||a.tarefaId===t?.id)));
+ }
+ function alternativa(s,m,t,agora){
+  const mesmoProcesso=n=>{
+   if(m.uso!==n.uso||!m.uso||m.id===n.id||!liberada(n)||setor(n)!==t.setorId||t.conferencia)return false;
+   // Uma laser de gravação e uma impressora de brindes compartilham o setor.
+   // As filas de corte também não identificam por si só o processo de usinagem.
+   if(['corte','brindes'].includes(m.uso)&&(!m.processo||m.processo!==n.processo))return false;
+   if(m.processo&&n.processo&&n.processo!==m.processo)return false;
+   if(t.usoRecurso&&n.uso!==t.usoRecurso)return false;
+   if(t.largura&&n.largura&&t.largura>n.largura)return false;
+   if(t.material&&arr(n.materiais).length&&!n.materiais.includes(t.material))return false;
+   if(t.perfil&&arr(n.perfis).length&&!n.perfis.includes(t.perfil))return false;
+   if(arr(s.agenda208).some(a=>!a.cancelada&&a.maquinaId===n.id&&a.inicio<=agora&&agora<a.fim))return false;
+   return pessoas(s,n,agora,t).length>0;
+  };
+  return arr(s.maquinas).filter(mesmoProcesso);
+ }
+ function impactos(s,c){
+  if(!pode(c))return [];
+  const abertas=new Set(arr(s.os).filter(o=>!o.cancelada&&!o.encerrada).map(o=>o.id));
+  const ativas=arr(s.tarefas).filter(t=>abertas.has(t.osId)&&!['cancelada','concluida'].includes(t.estado));
+  const horarios=new Map(arr(s.previsao?.agenda).map(v=>[v.id,v]));
+  const porPai=new Map();
+  for(const t of ativas)for(const k of arr(t.dependencias)){
+   if(!porPai.has(k))porPai.set(k,[]);
+   porPai.get(k).push(t);
+  }
+  return arr(s.maquinas).map(m=>{
+   const fila=ativas.filter(t=>(t.maquinaPlanejadaId||t.maquinaId)===m.id).sort((a,b)=>Number(!!b.prioridade)-Number(!!a.prioridade)||(a.filaMaquina||a.tempo?.inicio||Infinity)-(b.filaMaquina||b.tempo?.inicio||Infinity));
+   const planos=arr(s.agenda208).filter(p=>p.maquinaId===m.id&&!p.cancelada&&p.fim>c.agora).sort((a,b)=>a.inicio-b.inicio);
+   const indisponivel=!liberada(m);
+   const afetadas=[],semHora=[];
+   // Só projetar o deslocamento de uma etapa cronometrada na agenda contínua.
+   // Atrasos de duas etapas nunca são somados como atraso da O.S.
+   for(const t of fila){
+    const j=horarios.get(t.id);
+    if(indisponivel){afetadas.push({t,minutos:null});continue}
+    if(!planos.length)continue;
+    if(!Number.isFinite(j?.inicio)||!Number.isFinite(j?.fim)||j.fim<=j.inicio){semHora.push(t);continue}
+    const duracao=(j.fim-j.inicio)*60000;
+    let novo=c.agora+j.inicio*60000;
+    for(const p of planos)if(p.inicio<novo+duracao&&p.fim>novo)novo=p.fim;
+    const delta=novo-(c.agora+j.inicio*60000);
+    if(delta>0)afetadas.push({t,minutos:Math.ceil(delta/60000)});
+   }
+   const diretas=new Set(afetadas.map(x=>x.t.id)),vistas=new Set(diretas),pilha=afetadas.map(x=>x.t);
+   while(pilha.length){
+    const t=pilha.pop();
+    for(const de of porPai.get(t.id)||[])if(de.osId===t.osId&&!vistas.has(de.id)){
+     vistas.add(de.id);pilha.push(de);
+    }
+   }
+   const operadores=pessoas(s,m,c.agora);
+   const historico=arr(s.tarefas).filter(t=>t.maquinaId===m.id&&t.estado==='concluida'&&Number.isFinite(t.fim)).sort((a,b)=>b.fim-a.fim);
+   return {m,fila,planos,indisponivel,afetadas,semHora,operadores,historico,dependentes:vistas.size-diretas.size};
+  }).sort((a,b)=>b.afetadas.length-a.afetadas.length||b.fila.length-a.fila.length);
+ }
+ function cartao(s,c,d){
+  const {m,fila,planos,indisponivel,afetadas,semHora,operadores,historico}=d;
+  const titulo=curta(m),aberto=afetadas.length>0;
+  const resumo='<div class="fx-row fx-between"><b>'+h(titulo)+'</b>'+tag(indisponivel?'Sem liberação':'Disponível no cadastro',indisponivel?'gray':'mint')+'</div>'+
+   '<div class="fx-row">'+tag(fila.length+' etapas atribuídas')+tag(operadores.length+' com habilitação geral')+
+   (planos.length?tag(planos.length+' paradas previstas','blue'):'')+(aberto?tag(afetadas.length+' afetadas','red'):'')+'</div>';
+  const info='<div class="fx-list">'+(m.nome!==titulo?nota(m.nome):'')+
+   nota('Setor · '+localDoCartao(s,setor(m))+' · Largura limite '+(m.largura?m.largura+' mm':'a confirmar'))+
+   nota('Materiais · '+(arr(m.materiais).join(', ')||'a confirmar')+' · Perfis · '+(arr(m.perfis).join(', ')||'a confirmar'))+
+   nota('Habilitação geral e permissão de execução · '+(operadores.map(p=>p.nome).join(', ')||'sem vínculo vigente para toda a fila'))+'</div>';
+  const riscos=aberto?'<p class="fx-note">'+new Set(afetadas.map(a=>a.t.osId)).size+' O.S. com impacto direto · '+d.dependentes+' etapas dependentes a revisar.</p>':'';
+  const pressao=new Map(afetadas.map(a=>[a.t.id,a]));
+  const filaHtml=fila.map(t=>{
+   const o=by(s.os,t.osId),atingida=pressao.get(t.id);
+   const op=pessoas(s,m,c.agora,t),alocado=op.find(p=>p.id===t.pessoaId);
+   const alternativas=atingida?alternativa(s,m,t,c.agora):[];
+   return '<div class="fx-list"><b>O.S. '+h(o.numero)+' · '+h(t.nome)+'</b> '+tag(estados[t.estado]||t.estado)+
+    nota('Prazo '+dataCurta(o.prazo)+' · '+(alocado?alocado.nome:'Operador a confirmar')+(t.motivo?' · '+t.motivo:''))+
+    (atingida?nota(atingida.minutos==null?'Indisponível no cadastro. Retorno técnico sem previsão.':'Se precisar reiniciar a etapa após a parada, o fim pode deslocar '+atingida.minutos+' min.')+
+     (alternativas.length?nota('Alternativas a validar · '+alternativas.map(n=>curta(n)).join(', ')):
+      nota('Sem alternativa identificada com operador. Avalie outra janela, habilitação ou cotação externa.')):'')+'</div>';
+  }).join('');
+  const anteriores=historico.slice(0,8).map(t=>'<div class="fx-list">'+h(data(t.fim))+' · O.S. '+h(by(s.os,t.osId).numero)+' · '+h(t.nome)+' · '+h(t.qtd)+' un.</div>').join('');
+  const doPlano=c.pcp?btn('Planejar parada','recurso208.nova',m.id,'fx-soft'):'';
+  return painel(resumo+riscos+expande('Fila, habilitações e histórico',info+filaHtml+
+   (semHora.length?nota(semHora.length+' etapas sem horário na projeção. Verifique o impacto à parte.'):'')+
+   expande('Últimas conclusões · '+historico.length+' registradas',anteriores||avisoVazio('Nenhuma conclusão vinculada a esta máquina.')),aberto)+
+   '<div class="fx-row">'+doPlano+btn('Ver fila','abrir-maquina',m.id,'fx-link')+'</div>');
+ }
+ function tela(s,c){
+  if(!pode(c)||!s)return '';
+  const dd=impactos(s,c),ag=arr(s.agenda208).slice().sort((a,b)=>b.inicio-a.inicio);
+  const qtd=dd.flatMap(d=>d.afetadas);
+  const cab=painel(barra('Equipamentos e manutenção',tag('Planejamento','blue'))+
+   '<div class="fx-nums">'+linha('Máquinas no cadastro',dd.length)+linha('Sem liberação',dd.filter(d=>d.indisponivel).length)+
+    linha('O.S. com impacto direto',new Set(qtd.map(a=>a.t.osId)).size)+linha('Janelas futuras ou em curso',ag.filter(a=>!a.cancelada&&a.fim>c.agora).length)+'</div>'+
+    nota('Visão de toda a oficina. As janelas simulam uma parada em Brasília sem alterar o Patrimônio, liberar máquinas ou mover cartões.')+
+    nota('Estimativa por etapa na fila contínua, sem somar atrasos simultâneos. Valide o processo, o material, as medidas, o perfil do arquivo, a amostra e a escala antes de redistribuir.'));
+  const agenda=ag.map(p=>'<div class="fx-list"><div class="fx-row fx-between"><b>'+h(p.nome)+' · '+h(by(classes,p.classe).nome)+'</b>'+
+   tag(p.cancelada?'Plano cancelado':p.fim<=c.agora?'Janela encerrada':p.inicio<=c.agora?'Na janela prevista':'Planejada',p.cancelada||p.fim<=c.agora?'gray':'gold')+'</div>'+
+   nota(data(p.inicio)+' a '+data(p.fim)+' · '+tempo(p.fim-p.inicio)+' · '+p.motivo)+
+   nota('Ao planejar · '+p.etapas+' etapas atribuídas em '+p.ordens+' O.S. · '+data(p.criada.em))+
+   (c.pcp&&!p.cancelada&&p.fim>c.agora?btn('Cancelar plano','recurso208.cancelar',p.id,'fx-link'):'')+'</div>').join('');
+  return cab+(ag.length?painel(expande('Agenda e histórico de planejamento · '+ag.length,agenda,true)):'')+
+   (dd.length?'<div class="fx-grid">'+dd.map(d=>cartao(s,c,d)).join('')+'</div>':avisoVazio('Nenhuma máquina no cadastro disponível para consulta.'));
+ }
+ async function agir(op,id,el){
+  const {s,ctx}=ui;
+  if(!pode(ctx)||!ctx.pcp||!s||ocupado)return;
+  if(op==='recurso208.cancelar'){
+   const plano=by(s.agenda208,id);
+   if(!plano.id||!confirm('Cancelar apenas esta janela simulada?'))return;
+   return executar({tipo:op,id,maquinaId:plano.maquinaId});
+  }
+  const m=by(s.maquinas,id);
+  if(!m.id)return;
+  if(op==='recurso208.nova'){
+   const base=Math.ceil(ctx.agora/3600000)*3600000;
+   return modal('<div data-janela208="'+h(m.id)+'" data-revisao="'+s.versao+'"><h2>'+h(curta(m))+'</h2>'+
+    nota('Planejar uma janela em Brasília. A situação real permanece sob avaliação técnica.')+
+    campo('Intervenção',sel('classe',classes,'preventiva'))+
+    campo('Início previsto',input('inicio',local(base),'datetime-local','required'))+
+    campo('Fim previsto',input('fim',local(base+3600000),'datetime-local','required'))+
+    campo('Motivo',input('motivo','','text','required maxlength="180"'))+
+    bSalvar(m.id)+'</div>');
+  }
+  if(op!=='recurso208.planejar')return;
+  const box=el?.closest('[data-janela208]');
+  if(!box||box.dataset.janela208!==id||+box.dataset.revisao!==s.versao)return aviso('Atualize a agenda.');
+  const valor=k=>box.querySelector('[name="'+k+'"]').value;
+  const instante=k=>Date.parse(valor(k)+':00-03:00');
+  await executar({tipo:op,maquinaId:id,classe:valor('classe'),inicio:instante('inicio'),fim:instante('fim'),motivo:valor('motivo')});
+  fechar();
+ }
+ function bSalvar(id){return btn('Guardar simulação','recurso208.planejar',id,'fx-primary')}
+ return {tela,agir,impactos,alternativa,pessoas};
+})();
+function painelRecursos208(s,ctx,o){return manutencaoTela208.tela(s,ctx)}
+async function acaoRecursos208(op,id,el){return manutencaoTela208.agir(op,id,el)}
+
 function metricas(){
  const {s,ctx}=ui;
  const ts=s.tarefas.filter(t=>!['cancelada','concluida'].includes(t.estado)),abertas=s.os.filter(o=>!o.encerrada);
@@ -815,13 +2056,825 @@ function catalogoPiloto(s){
   (m.setores.includes(postoMaquina(m))?'Vinculada · '+(m.disponivel?'Disponível':'Sem liberação'):'Sem vínculo')+'</div>').join('');
 }
 let abaAjuste='pessoas';
+// Administração separada do quadro. O rascunho reúne várias fichas e só afeta
+// a leitura da equipe depois da confirmação do servidor.
+let cfg209=null;
+function podeCfg(){return !!(ui.ctx?.gestao&&!ui.ctx?.posto&&ui.s?.central209)}
+let mapaEquipe209=null;
+function mapaAtual(){return ui.s?.mapa209||mapaEquipe209||mapaEmpresa}
+
+// O mesmo componente consulta as fichas aprovadas e edita as alterações esparsas da gestão.
+const fontes209={ativo:'Produtos ativos',acervo:'Acervo',guia:'Catálogo 2026',estudo:'Em estudo'};
+const ordem209=['Placa de ACM','Placa de acrílico','Acrílicos','Fachadas e revestimentos','Letra caixa','Adesivo leitoso','Lona front','Brindes personalizados','Porta de ACM'];
+const ref209=f=>[f.p,f.id.startsWith('cfg-prod-')?'Local':f.id].filter(Boolean).join(' / ');
+const resumo209=f=>[f.produto,f.modelo].filter(Boolean).join(' · ');
+const fonte209=f=>fontes209[f.fonte]||'Referência';
+function listaProdutos209(a){
+ const map=new Map((ui.s.produtos209||[]).map(f=>[f.id,f]));
+ if(a){
+  for(const f of ui.s.central209.originais209||[])map.set(f.id,f);
+  for(const f of a.cat.fichas||[])map.set(f.id,f);
+ }
+ return [...map.values()].filter(f=>a||f.ativo);
+}
+function fichaTecnica209(f,mini=false){
+ const linhas=f.roteiro.map((t,i)=>'<li><span>'+h(i+1)+'</span>'+h(t)+'</li>').join('');
+ const cab=mini?'':barra(f.grupo,tag(ref209(f),'blue'))+'<strong>'+h(resumo209(f))+'</strong>'+
+  '<p class="fx-muted">'+h([f.processo,f.opcao,f.tipo,f.pagina?'Pág. '+f.pagina:''].filter(Boolean).join(' · '))+'</p>';
+ const ds=f.fonte==='guia';
+ return '<section class="cp209-sheet">'+cab+'<ol>'+linhas+'</ol><div class="cp209-check">'+
+  [[ds?'Opções':'Antes de liberar',f.antes],[ds?'Validação':'Conferência de saída',f.fim]].map(([k,v])=>'<div><b>'+k+'</b>'+h(v)+'</div>').join('')+'</div>'+
+  (f.revisar?'<p class="cp209-warn"><b>'+(f.fonte==='ativo'?'Decisão do PCP':'Referência')+'</b> · '+h(f.revisar)+'</p>':'')+'</section>';
+}
+function catalogoVisual209(el,a=null){
+ const itens=listaProdutos209(a),r=a||(ui.buscaProdutos??={});
+ const modelos=itens.filter(f=>f.fonte==='ativo'&&f.ativo);
+ const tipos=Object.entries(fontes209);
+ const cab='<div class="cp209-header"><div><small>IMPRESILK &nbsp; / &nbsp; PCP</small><h2>Catálogo de produtos</h2>'+
+ '<p>'+modelos.length+' modelos ativos · '+new Set(modelos.map(f=>f.grupo)).size+' grupos ativos</p></div>'+
+ (a?bc209('+ Novo produto','cp-novo','','fx-primary'):'')+'</div>';
+ el.innerHTML='<div class="cp209">'+cab+'<div class="fx-row cp209-tabs">'+tipos.map(([k,l])=>'<button type="button" class="fx-btn" data-canal="'+k+'">'+l+' · '+itens.filter(f=>f.fonte===k).length+'</button>').join('')+'</div>'+
+ '<div class="fx-row cp209-fast">'+ordem209.map((g,i)=>!itens.some(f=>f.grupo===g)?'':'<button class="fx-btn fx-soft" data-atalho="'+h(g)+'">'+h(['Placa de ACM','Placa de acrílico','Acrílicos','Fachadas','Letras','Adesivos','Lonas','Brindes','Portas'][i])+'</button>').join('')+'</div>'+
+ '<div class="cp209-split"><aside><input type="search" value="'+h(r.termo)+'" aria-label="Buscar produto, etapa ou código" placeholder="Produto, etapa ou código"><div class="cp209-list"></div></aside><div class="cp209-view"></div></div></div>';
+ const q=el.querySelector('input[type=search]'),nav=el.querySelector('.cp209-list'),v=el.querySelector('.cp209-view');
+ const norm=x=>normalizar(x).replace(/\b(de|do|da|em|com)\b/g,' ').replace(/\bacrilic[oa]s?\b/g,'acrilico').replace(/\s+/g,' ').trim();
+ function pintar(){
+  r.canal=r.canal||'ativo';
+  el.querySelectorAll('[data-canal]').forEach(b=>b.setAttribute('aria-pressed',String(r.canal===b.dataset.canal)));
+  const busca=norm(q.value);r.termo=q.value;
+  const grupos=new Map();
+  for(const f of itens){
+   if(r.canal!==f.fonte)continue;
+   const dados=norm([f.grupo,f.familia,f.produto,f.modelo,f.processo,f.opcao,f.antes,...f.roteiro].join(' '));
+   if(busca&&!busca.split(' ').every(t=>/^[pmaeg]\d+$/.test(t)?[f.p,f.id,f.id.replace(/^E-/,'')].some(x=>norm(x)===t):dados.includes(t)))continue;
+   if(!grupos.has(f.grupo))grupos.set(f.grupo,[]);grupos.get(f.grupo).push(f);
+  }
+  const peso=g=>norm(g)===busca?-1:ordem209.includes(g)?ordem209.indexOf(g):50;
+  const nomes=[...grupos.keys()].sort((x,y)=>peso(x)-peso(y)||x.localeCompare(y,'pt-BR'));
+  if(!grupos.has(r.grupoAtual))r.grupoAtual=nomes[0];
+  nav.innerHTML=nomes.map(g=>'<button type="button" data-escolher="'+h(g)+'" aria-pressed="'+(r.grupoAtual===g)+'">'+h(g)+'<span>'+grupos.get(g).length+'</span></button>').join('');
+  if(!nomes.length){v.innerHTML=avisoVazio('Nenhuma ficha nesta aba. Limpe a busca ou escolha outra seção.');return}
+  const atuais=grupos.get(r.grupoAtual);
+  const f=atuais.find(x=>x.id===r.prodId)||atuais[0];r.prodId=f.id;
+  const ops=atuais.map(o=>'<option value="'+h(o.id)+'" '+(o.id===f.id?'selected':'')+'>'+h((o.ativo?'':'Inativo · ')+resumo209(o)+' · '+ref209(o))+'</option>').join('');
+  const tipo=f.fonte==='ativo',passos=f.processoId?by((a?.cat.processos||ui.s.modelos209),f.processoId).nome:
+   f.passos.map(k=>by(ui.s.catalogoCaminhos.operacoes,k).nome).join(' → ');
+  v.innerHTML='<div class="fx-row fx-between">'+(atuais.length>1?campo('Modelo e variação','<select data-variante>'+ops+'</select>'):'<span>'+h(fonte209(f))+'</span>')+
+   (a?bc209('Editar ficha','cp-editar',f.id,'fx-primary'):'')+'</div>'+
+   (f.ativo?'':tag('Inativo','gold'))+fichaTecnica209(f)+
+   (tipo?'<div class="cp209-hint"><b>Planejamento</b><p>'+h(passos||'Definir as operações com o PCP')+'</p></div>':'<p class="fx-muted">Referência para consulta. Não gera cartões automaticamente.</p>')+
+   (a&&tipo?bc209('Duplicar como novo modelo','cp-novo',f.id,'fx-link'):'');
+  v.querySelector('select')?.addEventListener('change',e=>{r.prodId=e.target.value;pintar()});
+ }
+ const buscaAtual=()=>{r.prodId='';r.grupoAtual='';pintar()};
+ q.oninput=buscaAtual;
+ el.onclick=e=>{
+  const t=e.target.closest('[data-canal],[data-atalho],[data-escolher]');if(!t)return;
+  const d=t.dataset;r.prodId='';
+  if(d.canal||d.atalho){r.canal=d.canal||itens.find(f=>f.grupo===d.atalho)?.fonte||'ativo';q.value='';r.grupoAtual=d.atalho||''}
+  else r.grupoAtual=d.escolher;
+  pintar();
+ };
+ pintar();
+}
+function editarProduto209(el,a,mudar){
+ const f=by(a.cat.fichas,a.id),ativo=f.fonte==='ativo';
+ const inputF=(k,l,grande=false)=>campo(l,grande?'<textarea rows="3" maxlength="1000" data-prod="'+k+'">'+h(f[k])+'</textarea>':'<input maxlength="120" data-prod="'+k+'" value="'+h(f[k])+'">');
+ const selectF=(k,l,lista,v,placeholder)=>campo(l,'<select data-prod="'+k+'"><option value="">'+placeholder+'</option>'+lista.map(x=>'<option value="'+h(x.id)+'" '+(x.id===v?'selected':'')+'>'+h(x.nome)+'</option>').join('')+'</select>');
+ const ops=ui.s.catalogoCaminhos.operacoes;
+ function passos(){
+  if(!ativo)return '';
+  return '<h3>Operações do item</h3>'+selectF('processoId','Processo configurado',a.cat.processos.filter(p=>p.ativo),f.processoId,'Usar a sequência abaixo')+
+   (f.processoId?'<p>O processo vinculado define as etapas, dependências e a saída. Edite os detalhes em Processos.</p>':
+   '<div class="cp209-passos">'+f.passos.map((id,i)=>'<div>'+selectF('passo'+i,String(i+1),ops,id,'Selecione a operação')+
+   (i?bc209('Subir','cp-subir',String(i)):'')+bc209('Remover','cp-remover',String(i))+'</div>').join('')+'</div>'+
+   (f.passos.length<16?bc209('+ Operação','cp-add','','fx-soft'):''));
+ }
+ el.innerHTML='<div class="cp209 cp209-edit">'+barra('Editar ficha · '+fonte209(f),bc209('Cancelar','cancelar'))+
+  '<p>As mudanças valem para o planejamento após a ativação. Os nomes de produto e modelo precisam coincidir com o Mubi para o vínculo automático.</p>'+
+  '<div class="cp209-fields">'+inputF('produto','Produto')+inputF('modelo','Modelo')+inputF('grupo','Grupo')+inputF('familia','Família')+
+  inputF('processo','Processo')+inputF('opcao','Variação')+inputF('tipo','Tipo')+'<label><input type="checkbox" data-prod="ativo" '+(f.ativo?'checked':'')+'> Ficha ativa</label></div>'+
+  campo(f.fonte==='guia'?'Grupos relacionados, um por linha':'Etapas técnicas, uma por linha','<textarea rows="6" data-prod="roteiro">'+h(f.roteiro.join('\n'))+'</textarea>')+
+  '<div class="cp209-fields">'+inputF('antes','Antes de liberar',true)+inputF('fim','Conferência de saída',true)+'</div>'+inputF('revisar',ativo?'Pontos para decisão do PCP':'Referência',true)+passos()+
+  '<div class="fx-row">'+bc209('Salvar rascunho','salvar','','fx-primary')+bc209('Cancelar','cancelar')+'</div></div>';
+ el.querySelectorAll('[data-prod]').forEach(b=>b.oninput=()=>{
+  const k=b.dataset.prod;
+  if(k.startsWith('passo'))f.passos[Number(k.slice(5))]=b.value;
+  else f[k]=k==='roteiro'?b.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean):k==='ativo'?b.checked:b.value;
+  mudar(k==='processoId');
+ });
+}
+function acaoProduto209(a,op,id){
+ const cat=a.cat,edicoes=cat.fichas??=[];
+ if(op==='cp-novo'||op==='cp-editar'){
+  a.anterior={cat:structuredClone(cat),sujo:a.sujo};
+  const x=id?structuredClone(by(listaProdutos209(a),id)):{familia:'',grupo:'',produto:'',modelo:'',ativo:true,opcao:'',tipo:'Produção',processo:'',roteiro:[],antes:'',fim:'',revisar:'',passos:[],processoId:''};
+  if(op==='cp-novo'){Object.assign(x,{id:'cfg-prod-'+crypto.randomUUID(),p:'',pagina:0,fonte:'ativo',modelo:''});a.sujo=true;a.canal='ativo'}
+  if(!by(edicoes,x.id).id)edicoes.push(x);
+  a.id=x.id;
+ }else{
+  const f=by(edicoes,a.id),i=Number(id);
+  if(op==='cp-add'&&f.passos.length<16)f.passos.push('');
+  if(op==='cp-remover')f.passos.splice(i,1);
+  if(op==='cp-subir'&&i>0)[f.passos[i-1],f.passos[i]]=[f.passos[i],f.passos[i-1]];
+  a.sujo=true;
+ }
+ render();
+ if(op==='cp-editar'||op==='cp-novo')raiz.scrollTop=0;
+}
+
+function referenciasItem209(s,i,o){
+ const v=i.vinculo209;
+ if(!v)return '';
+ const id=caminho.catalogoId, f=by(s.produtos209,id);
+ const candidatas=(v.candidatos||[]).map(k=>by(s.produtos209,k)).filter(f=>f.id);
+ let seletor='';
+ if(!v.id){
+  seletor='<p class="cp209-warn">'+h(v.motivo)+'. A seleção vale só para este planejamento.</p>'+
+  (candidatas.length?campo('Conferir com os produtos da O.S.','<select data-opcao-mubi><option value="">Escolha o produto confirmado</option>'+candidatas.map(x=>'<option value="'+h(x.id)+'" '+(x.id===id?'selected':'')+'>'+h(resumo209(x)+' · '+ref209(x))+'</option>').join('')+'</select>'):'');
+ }
+ if(!f.id)return seletor+(o.opcoesOrigem?.length?'<details><summary>Produtos da O.S. no Mubi</summary><p>Consulta da ordem inteira. A linha deste item não foi confirmada.</p>'+o.opcoesOrigem.map(x=>'<p>'+h(resumo209(x))+'</p>').join('')+'</details>':'');
+ const p=by(s.modelos209,f.processoId);
+ const decidir=!p.id&&f.roteiro.some(t=>normalizar(t).includes('impressao ou recorte'))&&caminho.passos.length&&!caminho.passos.some(x=>x==='impressao'||x==='recorte')&&!caminho.paralelo;
+ const escolhaVinil=decidir?'<div class="fx-row"><b>Como produzir o vinil?</b>'+btn('Imprimir','opcao-vinil','impressao','fx-soft')+btn('Recortar','opcao-vinil','recorte','fx-soft')+'</div>':'';
+ const processo=p.id?'<p>'+h(p.etapas.map(e=>e.nome).join(' → '))+'</p>'+((ui.ctx.pcp&&rota==='roteiro')?btn('Usar '+p.nome,'usar-modelo209',p.id,'fx-primary').replace('data-fx=', 'data-item="'+h(i.id)+'" data-os="'+h(caminho.osId)+'" data-fx='):''):'';
+ return seletor+'<div class="cp209-match">'+barra(f.grupo,tag((v.id?'Mubi · ':'Seleção manual · ')+ref209(f),'mint'))+fichaTecnica209(f,true)+escolhaVinil+processo+'</div>';
+}
+function aplicarReferencia209(item,id){
+ const s=ui.s,x=by(s.produtos209,id);
+ if(caminho.itemId!==item.id)return;
+ const p=by(s.modelos209,x.processoId);
+ delete caminho.paralelo;delete caminho.tipoLetra;delete caminho.detalhes;
+ delete caminho.catalogoId;delete caminho.catalogoVersao;delete caminho.confirmarCatalogo;
+ caminho.passos=[];
+ if(!x.id)return;
+ caminho.catalogoId=x.id;caminho.catalogoVersao=s.revisao209;
+ if(!item.vinculo209.id)caminho.confirmarCatalogo=true;
+ if(!p.id)caminho.passos=x.passos.slice();
+}
+const itensDoPedido209=(o,itens)=>options(itens.map(x=>({...x,nome:(o.itens.findIndex(i=>i.id===x.id)+1)+' · '+x.qtd+' un. · '+(resumo209(x.contexto||{})||x.nome)})),escolha);
+function previaPedido209(p){
+ const i=by(p.itens,escolha).id?by(p.itens,escolha):p.itens[0];escolha=i.id;
+ return (p.itens.length>1?campo('Item da O.S.','<select data-item>'+itensDoPedido209(p,p.itens)+'</select>'):'')+planejarCaminho(p,i);
+}
+
+const grupos209=[
+ ['setores','Setores e filas','Agrupe as áreas e escolha a ordem das colunas.','departamento estrutura posto mapa oficinas'],
+ ['maquinas','Máquinas','Vincule o patrimônio ou prepare uma fila prevista.','impressora equipamento plotter recorte corte patrimônio'],
+ ['processos','Processos','Monte roteiros por produto e simule as etapas.','fluxo modelos etapas caminho produtos operações'],
+ ['cards','Modelos de card','Escolha os campos do cartão por setor e perfil.','cartões informações ficha visual detalhe'],
+ ['estados','Estados e alertas','Ajuste nomes, cores e alertas de espera.','status prazo alerta retrabalho'],
+ ['historico','Histórico','Compare versões e recupere uma configuração.','versões voltar reverter recuperar']
+];
+const produtoGrupo209=['fichas','Catálogo de produtos','Edite modelos, roteiros e vínculos com o Mubi.','acm acrílico produtos biblioteca modelos'];
+const gruposComProdutos=()=>ui.s.produtos209?[...grupos209,produtoGrupo209]:grupos209;
+const links209=[
+ ['pessoas','Pessoas e acessos','RH, habilitações e aprovadores'],
+ ['liberacao','Liberação de máquinas','Disponibilidade e vínculo do piloto'],
+ ['postos','Aparelhos','Pareamento e prazo de acesso'],
+ ['pranchas','JPGs e aprovação','Revisões e carimbos da O.S.'],
+ ['compras','Suprimentos','Pedidos, recebimentos e separação'],
+ ['kits','Lotes e kits','Componentes e quantidades'],
+ ['saidas','Saídas e instalação','Agenda, equipe e conferência'],
+ ['recursos','Recursos','Capacidade e planejamento'],
+ ['metricas','Indicadores','Espera e prazos por setor'],
+ ['origem','PCP principal','Conexão, equipes, listas, mensagens e comissões']
+];
+function bc209(label,op,ref='',cl=''){
+ return '<button type="button" class="fx-btn '+cl+'" data-cfg="'+op+'" data-ref="'+h(ref)+'">'+h(label)+'</button>';
+}
+const ad209={setores:'+ Setor',fila:'+ Fila',maquinas:'+ Máquina',processos:'+ Processo',cards:'+ Modelo'};
+function novoBtn209(k){return ad209[k]?bc209(ad209[k],'novo',k,k==='fila'?'fx-soft':'fx-primary'):''}
+function novoId209(){return 'cfg-'+crypto.randomUUID()}
+function abrirCentral209(){
+ const c=ui.s.central209;
+ const volta={rota,osId,tid,filaSetor,filtro,marcado,top:raiz.scrollTop};
+ cfg209={cat:structuredClone(c.rascunho||c.catalogo),volta,grupo:'',id:'',busca:'',status:'',sujo:false};
+ rota='configuracoes';
+}
+function menu209(){
+ const a=cfg209,c=ui.s.central209;
+ return '<div class="cfg209-bar"><div class="fx-row">'+bc209('Início','inicio','',a.grupo?'':'fx-selected')+
+ gruposComProdutos().map(([k,l])=>bc209(l,'grupo',k,a.grupo===k?'fx-selected':'')).join('')+
+ '</div><div class="fx-row">'+tag(a.sujo?'Editando':c.rascunho?'Rascunho salvo':'Ativa · v'+ui.s.revisao209,a.sujo||c.rascunho?'gold':'mint')+
+ (a.sujo||a.id?bc209('Salvar rascunho','salvar','','fx-primary'):'')+
+ (c.rascunho&&!a.sujo?bc209('Simular e conferir','simular','','fx-primary'):'')+'</div></div>';
+}
+function cab209(){
+ const {s,ctx}=ui,c=s.central209,cat=cfg209.cat;
+ const n=k=>cat[k].filter(x=>x.ativo!==false&&(k!=='setores'||x.mapa)).length;
+ const ult=c.historico.at(-1);
+ return '<section class="cfg209-capa"><div><small>IMPRESILK &nbsp; / &nbsp; GESTÃO</small><h2>Estrutura de produção</h2><p>'+
+ h(ctx.pcp?'Seu perfil reúne gestão e planejamento.':'Seu perfil atual é Gestão.')+' '+(c.rascunho?'A equipe continua usando a versão ativa.':'Crie um rascunho e confira o impacto antes de ativar.')+'</p>'+
+ '<div class="fx-row">'+novoBtn209('setores')+novoBtn209('fila')+novoBtn209('maquinas')+'</div></div>'+
+ '<div class="cfg209-fatos">'+linha('No mapa',n('setores'))+linha('Roteiros',n('processos'))+linha('Cards',n('cards'))+'</div></section>'+
+ '<div class="cfg209-titulo">'+campo('Buscar configuração','<input type="search" data-cfg-busca placeholder="Ex. recorte, produto ou equipe" autocomplete="off">')+
+ '<div class="fx-muted">'+(ult?'Última alteração · '+h(ult.autor)+' · '+data(ult.em):'Estrutura de origem · acesso restrito à gestão')+'</div></div>'+
+ '<div data-cfg-lista>'+inicio209('')+'</div>'+
+ (c.rascunho?'<div class="fx-row">'+tag(c.impacto.problemas.length+' pendências','gold')+bc209('Descartar rascunho compartilhado','descartar','','fx-danger')+'</div>':'');
+}
+function inicio209(q){
+ const a=cfg209,cat=a.cat;
+ const itens=(grupos,op)=>grupos.map(([k,l,d,p],i)=>{
+  const lista=k==='fichas'?listaProdutos209(a):cat[k]||[],resultados=q?lista.filter(x=>normalizar([x.nome,x.apelido,x.modelo,x.grupo,x.familia,x.produto].join(' ')).includes(q)):[];
+  if(q&&!normalizar([l,d,p].join(' ')).includes(q)&&!resultados.length)return '';
+  return '<button type="button" data-cfg="'+op+'" data-ref="'+k+'" class="cfg209-tile"><span class="cfg209-glyph">'+
+  (op==='grupo'?['▦','◫','⇢','▤','◷','↺','▥'][i]:'↗')+'</span><span><b>'+h(l)+'</b><small>'+h(resultados.length?resultados.slice(0,3).map(x=>x.nome).join(' · '):d)+'</small></span>'+
+  (lista.length?'<strong>'+lista.length+'</strong>':'')+'</button>';
+ }).join('');
+ const geral=itens(gruposComProdutos(),'grupo'),apoio=itens(links209,'atalho');
+ return (geral?'<div class="cfg209-grid">'+geral+'</div>':'')+(apoio?'<h3>Operação e cadastros de origem</h3><div class="cfg209-grid">'+apoio+'</div>':'')+
+ (!geral&&!apoio?avisoVazio('Nenhum resultado. Tente outro nome.'):'');
+}
+function patrimonio209(){
+ const cat=cfg209.cat,ativos=ui.s.maquinas||[],fila=filas209(ui.s),usos=ativos.map(m=>by(fila,m.id));
+ const validos=usos.filter(m=>m.disponivel&&m.setores?.includes(postoMaquina(m))&&!m.indisponivel&&!m.confirmar);
+ return '<div class="cfg209-fatos">'+linha('Ativos da origem',ativos.length)+linha('Com ficha local',cat.maquinas.filter(m=>m.patrimonio).length)+
+  linha('Disponíveis no cadastro',validos.length)+linha('A confirmar ou bloqueadas',ativos.length-validos.length)+
+  linha('Previstas',cat.maquinas.filter(m=>!m.patrimonio&&m.ativo).length)+'</div>'+
+  '<details class="cfg209-uso" '+(!cat.maquinas.length?'open':'')+'><summary>Máquinas do Patrimônio · '+ativos.length+'</summary>'+
+  '<p>A lista reúne ativos reconhecidos pelo piloto. A execução ainda exige compatibilidade e operador habilitado.</p>'+
+  ativos.map(m=>{
+    const local=cat.maquinas.find(y=>y.patrimonio===m.id);
+    return '<div class="cfg209-item"><div><b>'+h(nomeFila(m))+'</b><small>'+h(m.id)+' · '+h(m.uso)+' · '+(validos.some(x=>x.id===m.id)?'Disponível no cadastro':'Verificar liberação')+'</small></div>'+
+     (local?bc209('Editar ficha','editar',local.id):bc209('Configurar fila','vincular',m.id))+'</div>';
+  }).join('')+'</details>';
+}
+function tabela209(){
+ const a=cfg209,k=a.grupo;
+ const titulo=grupos209.find(g=>g[0]===k)[1];
+ if(k==='historico'){
+  const c=ui.s.central209;
+  return painel(barra('Histórico das configurações')+'<p>Restaurar cria outro rascunho. As ordens existentes conservam sua versão.</p>'+
+   [...c.historico].reverse().map(v=>'<div class="cfg209-item"><div><strong>v'+v.versao+' · '+h(({inicial:'Estrutura inicial',salvar:'Rascunho salvo',ativar:'Configuração ativada',descartar:'Rascunho descartado',restaurar:'Versão recuperada'})[v.acao.split('.')[1]])+'</strong><p>'+h(v.autor)+' · '+data(v.em)+' '+h(v.motivo)+'</p></div>'+
+   (['estrutura.ativar','estrutura.inicial'].includes(v.acao)&&!c.rascunho?bc209('Restaurar','restaurar',v.versao):'')+'</div>').join('')||'');
+ }
+ return painel(barra(titulo,'<div class="fx-row">'+novoBtn209(k)+(k==='setores'?novoBtn209('fila'):'')+'</div>')+
+ (k==='maquinas'?patrimonio209():'')+
+ '<div class="cfg209-busca"><input type="search" aria-label="Buscar cadastro" data-cfg-busca value="'+h(a.busca)+'" placeholder="Buscar por nome, setor ou apelido">'+
+ (k!=='estados'?'<select aria-label="Filtrar situação" data-cfg-status>'+options([{id:'',nome:'Todas as situações'},{id:'sim',nome:'Ativos'},{id:'nao',nome:'Inativos'}],a.status)+'</select>':'')+'</div>'+
+ '<div data-cfg-lista>'+itens209()+'</div>');
+}
+function itens209(){
+ const a=cfg209,k=a.grupo,cat=a.cat,seq=['setores','estados'].includes(k);
+ const lista=cat[k].filter(x=>(!a.status||a.status===(x.ativo?'sim':'nao'))&&
+  normalizar([x.nome,x.apelido,x.grupo,x.modelo,by(cat.setores,x.setor).nome,x.produto,x.familia,x.tipo,x.operacao].join(' ')).includes(normalizar(a.busca)));
+ return lista.sort((x,y)=>(x.ordem||0)-(y.ordem||0)).map(x=>{
+  const extra=k==='setores'?[x.tipo,x.grupo,x.mapa?'Mapa':'',x.planejamento?'Planejamento':'',setoresPiloto(ui.s).includes(x.id)?'Piloto':'']:
+   k==='maquinas'?[by(cat.setores,x.setor).nome,x.modelo,x.patrimonio?'Patrimônio':'Prevista',x.manutencao?'Em manutenção':'']:
+   k==='processos'?[x.etapas.length+' etapas',x.familia,by(cat.saidas,x.saida).nome]:
+   k==='cards'?[by(cat.setores,x.setor).nome||'Todos os setores',x.perfil]:[x.visivel?'Visível':'Somente no card',x.alerta?x.alerta+' h':''];
+  return '<div class="cfg209-item" '+(seq?'draggable="true" data-cfg-ordem="'+h(x.id)+'"':'')+'><div><b><i style="background:'+h(x.cor||'#5555ca')+'"></i>'+h(x.nome)+'</b> '+
+   (x.ativo===false?tag('Inativo','gray'):'')+'<small>'+h(extra.filter(Boolean).join(' · '))+'</small></div><div class="fx-row">'+
+   (seq?bc209('↑','subir',x.id)+bc209('↓','descer',x.id):'')+bc209('Editar','editar',x.id,'fx-soft')+'</div></div>';
+ }).join('')||avisoVazio('Nenhum cadastro neste filtro.');
+}
+function controles209(x,cat,k){
+ const campoTxt=(key,label,extra='')=>campo(label,'<input data-campo="'+key+'" value="'+h(x[key])+'" maxlength="120" '+extra+'>');
+ const numero=(key,label,decimal=false)=>campo(label,'<input type="number" min="0" step="'+(decimal?'any':'1')+'" data-campo="'+key+'" value="'+h(x[key])+'">');
+ const escolher=(key,label,itens,zero='')=>campo(label,'<select data-campo="'+key+'">'+options(zero?[{id:'',nome:zero},...itens]:itens,x[key])+'</select>');
+ const ligar=(key,label)=>'<label class="fx-check"><input type="checkbox" data-campo="'+key+'" '+(x[key]?'checked':'')+'>'+h(label)+'</label>';
+ const pessoas=ui.s.pessoas.filter(p=>p.ativo).map(p=>({id:p.id,nome:p.nome+' · '+p.id}));
+ const comum=campoTxt('nome','Nome')+(k==='estados'?'':ligar('ativo','Ativo'));
+ if(k==='setores')return comum+
+  campoTxt('grupo','Grupo ou área','list="cfg209-grupos"')+'<datalist id="cfg209-grupos">'+[...new Set(cat.setores.map(s=>s.grupo))].map(g=>'<option value="'+h(g)+'"></option>').join('')+'</datalist>'+
+  campoTxt('apelido','Apelido para busca')+campoTxt('icone','Ícone ou sigla','size="6"')+campoTxt('cor','Cor da identificação','type="color"')+
+  escolher('responsavel','Responsável',pessoas,'A definir')+escolher('substituto','Substituto',pessoas,'A definir')+campoTxt('horario','Horário do setor')+numero('prazo','Tempo de referência em minutos')+
+  ligar('mapa','Exibir no mapa da equipe')+ligar('planejamento','Exibir no planejamento')+campo('Descrição','<textarea rows="3" maxlength="400" data-campo="descricao">'+h(x.descricao)+'</textarea>');
+ if(k==='maquinas')return comum+
+  escolher('patrimonio','Ativo de origem',ui.s.maquinas.map(m=>({id:m.id,nome:m.nome+' · '+m.id})),'Máquina prevista')+
+  escolher('setor','Setor',cat.setores)+escolher('operacao','Operação',[{id:'impressao',nome:'Impressão'},{id:'recorte',nome:'Recorte digital'},{id:'corte',nome:'Corte ou usinagem'},{id:'brindes',nome:'Personalização de brindes'}])+
+  campoTxt('modelo','Modelo')+campoTxt('material','Material')+numero('largura','Largura útil em mm',true)+numero('espessura','Espessura máxima em mm',true)+
+  campoTxt('perfil','Perfil de arquivo')+numero('capacidade','Capacidade por turno',true)+campoTxt('turno','Turnos')+
+  escolher('alternativa','Máquina alternativa',cat.maquinas.filter(m=>m.id!==x.id&&m.setor===x.setor&&m.operacao===x.operacao),'Nenhuma')+ligar('manutencao','Em manutenção');
+ return comum;
+}
+function uso209(x){
+ const u=ui.s.central209.impacto.uso[x.id]||{};
+ const nomes={os:'O.S.',abertas:'Em aberto',etapas:'Etapas',dependencias:'Dependências',maquinas:'Máquinas',funcionarios:'Pessoas',aparelhos:'Aparelhos',permissoes:'Permissões',modelos:'Modelos',relatorios:'Relatórios',historico:'Histórico',documentos:'JPGs'};
+ return '<details class="cfg209-uso"><summary>Onde é usado · '+(u.abertas||0)+' O.S. em aberto</summary><div class="cfg209-fatos">'+Object.entries(nomes).map(([k,n])=>linha(n,u[k]??'—')).join('')+'</div><p>Conforme a última leitura do servidor.</p></details>';
+}
+function ficha209(){
+ const a=cfg209,k=a.grupo,cat=a.cat,x=by(cat[k],a.id);
+ if(!x.id)return tabela209();
+ const setor=k==='setores',origem=x.id.startsWith('cfg-')?(x.patrimonio?'Patrimônio · vínculo local':'Cadastro local'):'Estrutura de origem';
+ const uso=ui.s.central209.impacto.uso[x.id]||{};
+ return painel('<div class="fx-row fx-between">'+bc209('← Voltar à lista','grupo',k)+tag(origem,'blue')+'</div>'+
+  '<h2>'+h(x.nome||(setor?'Novo cadastro':grupos209.find(g=>g[0]===k)[1]))+'</h2>'+
+  '<div class="cfg209-campos">'+controles209(x,cat,k)+'</div>'+
+  (k==='maquinas'?'<p class="fx-muted">O planejamento pode usar filas previstas. A execução exige ativo validado, disponibilidade, dados técnicos e operador habilitado.</p>':'')+
+  (setor?'<p class="fx-muted">A ativação altera o mapa e o planejamento. A execução continua limitada aos setores autorizados do piloto.</p>':'')+
+  (['cards','processos','estados'].includes(k)?'<div data-avancado>'+editorAvancado(k,x,cat)+'</div>':'')+
+  uso209(x)+'<p class="fx-muted">ID · '+h(x.id)+'</p>'+
+  '<div class="fx-row">'+bc209('Cancelar edição','cancelar')+(k!=='estados'?bc209('Duplicar','duplicar',x.id):'')+
+  (x.id.startsWith('cfg-')?bc209(uso.os||uso.historico?'Revisar vínculos':'Excluir','excluir',x.id,'fx-danger'):'')+'</div>');
+}
+function simular209(){
+ const c=ui.s.central209,r=c.rascunho,imp=c.impacto;
+ if(!r)return cab209();
+ const dif=[];
+ for(const f of r.fichas||[]){
+  const ant=by(c.catalogo.fichas,f.id);
+  if(ant.id&&Object.keys(f).every(k=>JSON.stringify(f[k])===JSON.stringify(ant[k])))continue;
+  dif.push('<div class="cfg209-item"><b>'+h(resumo209(f))+'</b>'+tag(f.ativo?'Roteiro · '+ref209(f):'Inativo',f.ativo?'blue':'gold')+'</div>');
+ }
+ for(const [k,n] of grupos209.slice(0,5)){
+  const antigo=c.catalogo[k];
+  for(const x of r[k]){
+   const y=by(antigo,x.id);
+   if(JSON.stringify(x)===JSON.stringify(y))continue;
+   const mudancas=Object.keys(x).filter(f=>JSON.stringify(x[f])!==JSON.stringify(y[f]));
+   if(!mudancas.length)continue;
+   const uso=imp.uso[x.id];
+   dif.push('<div class="cfg209-item"><div><b>'+h(x.nome)+'</b><small>'+h(n)+' · '+(!y.id?'Incluir':y.nome!==x.nome?'Antes · '+h(y.nome):'Editar')+' · '+h(uso?.abertas||0)+' O.S. abertas</small></div>'+tag(x.ativo===false?'Inativo':!y.id?'Novo':'Alterado',x.ativo===false?'gold':'blue')+'</div>');
+  }
+ }
+ return painel(barra('Simular e conferir impacto',bc209('Voltar ao rascunho','inicio'))+
+  '<p>A equipe verá a nova estrutura. A versão visual e o roteiro de cada O.S. já aberta serão preservados.</p>'+
+  (imp.problemas.length?'<div role="alert" class="fx-reason"><b>Resolva antes de ativar</b>'+imp.problemas.map(t=>'<p>'+h(t)+'</p>').join('')+'</div>':'')+
+  dif.join('')+imp.exclusoes.map(x=>'<p class="fx-reason">Excluir · '+h(x)+'</p>').join('')+
+  '<h3>Prévia do planejamento</h3><div class="cfg209-preview">'+r.setores.filter(x=>x.ativo&&x.planejamento).sort((a,b)=>a.ordem-b.ordem).map(x=>'<div><b>'+h(x.nome)+'</b><small>'+h(r.maquinas.filter(m=>m.setor===x.id&&m.ativo).map(m=>m.nome).join(' · ')||'Sem fila configurada')+'</small></div>').join('')+'</div>'+
+  (imp.problemas.length||!imp.alteracoes?(!imp.alteracoes?'<p>Sem alterações para ativar.</p>':''):campo('Motivo da alteração','<input data-cfg-motivo maxlength="400" placeholder="Opcional">')+
+   bc209('Ativar configuração','ativar','','fx-primary')));
+}
+function painelCentral209(el){
+ const a=cfg209;
+ el.innerHTML='<section class="cfg209">'+menu209()+(a.simular?simular209():a.grupo==='fichas'?'<div data-produtos209></div>':a.id?ficha209():a.grupo?tabela209():cab209())+'</section>';
+ const area=el.querySelector('[data-avancado]');
+ const mudar=repintar=>{a.sujo=true;el.querySelector('[data-cfg=simular]')?.remove();const s=el.querySelector('.cfg209-bar .fx-badge');if(s)s.textContent='Editando';if(repintar)render()};
+ const cp=el.querySelector('[data-produtos209]');
+ if(cp){if(a.id)editarProduto209(cp,a,mudar);else catalogoVisual209(cp,a);return}
+ if(area)conectarAvancado(a.grupo,by(a.cat[a.grupo],a.id),a.cat,area,mudar);
+ const busca=el.querySelector('[data-cfg-busca]'),sit=el.querySelector('[data-cfg-status]');
+ if(busca)busca.oninput=()=>{
+  const q=busca.value;if(a.grupo)a.busca=q;
+  el.querySelector('[data-cfg-lista]').innerHTML=a.grupo?itens209():inicio209(normalizar(q));
+ };
+ if(sit)sit.onchange=()=>{a.status=sit.value;busca.oninput()};
+ for(const input of el.querySelectorAll('[data-campo]')){
+  input.oninput=()=>{
+   const x=by(a.cat[a.grupo],a.id),k=input.dataset.campo;
+   x[k]=input.type==='checkbox'?input.checked:input.type==='number'&&input.value!==''?Number(input.value):input.value;
+   if(k==='patrimonio'&&x[k]){
+    const m=by(ui.s.maquinas,x[k]);x.nome=x.nome||nomeFila(m);x.modelo=m.nome;x.setor=postoMaquina(m);x.operacao=m.uso;x.alternativa='';
+   }
+   if(k==='setor'||k==='operacao')x.alternativa='';
+   mudar(['patrimonio','setor','operacao'].includes(k));
+  };
+ }
+ let pegar='';
+ el.ondragstart=e=>{pegar=e.target.closest('[data-cfg-ordem]')?.dataset.cfgOrdem||'';if(pegar)e.dataTransfer.setData('text/plain',pegar)};
+ el.ondragover=e=>{if(pegar&&e.target.closest('[data-cfg-ordem]'))e.preventDefault()};
+ el.ondrop=e=>{const dest=e.target.closest('[data-cfg-ordem]')?.dataset.cfgOrdem;if(!pegar||!dest)return;e.preventDefault();ordenar209(pegar,dest)};
+}
+function ordenar209(id,dest){
+ const a=cfg209,lista=a.cat[a.grupo].sort((x,y)=>x.ordem-y.ordem),i=lista.findIndex(x=>x.id===id);
+ const j=typeof dest==='number'?i+dest:lista.findIndex(x=>x.id===dest);
+ if(i<0||i===j||!lista[j])return;
+ lista.splice(j,0,lista.splice(i,1)[0]);lista.forEach((x,n)=>x.ordem=n+1);a.sujo=true;render();
+}
+async function enviarCfg209(tipo,extra={}){
+ const a=cfg209;
+ const cmd={tipo:'estrutura.'+tipo,versao:a.cat.versao,...extra};
+ if(tipo==='salvar')cmd.catalogo=a.cat;
+ const json=JSON.stringify(cmd);
+ const envio=a.envio?.json===json?a.envio.cmd:{...cmd,evento:crypto.randomUUID(),versaoFluxo:ui.s.versao};
+ a.envio={cmd:envio,json};
+ await executar(envio);
+ if(cfg209!==a)return;
+ const c=ui.s.central209;
+ Object.assign(a,{cat:structuredClone(c.rascunho||c.catalogo),id:'',sujo:false,simular:false,envio:null,anterior:null});
+ if(tipo==='ativar'||tipo==='descartar')a.grupo='';
+ if(tipo==='restaurar')a.simular=true;
+ render();raiz.scrollTop=0;
+}
+function sairCfg209(){
+ const a=cfg209,v=a.volta;
+ cfg209=null;rota=v.rota;osId=v.osId;tid=v.tid;filaSetor=v.filaSetor;filtro=v.filtro;marcado=v.marcado;
+ render();raiz.scrollTop=v.top;
+}
+function permitirSaida209(continuar){
+ if(!cfg209?.sujo)return continuar();
+ cfg209.depois=continuar;
+ modal('<h2>Alterações em andamento</h2><p>Salvar mantém as mudanças como rascunho compartilhado.</p><div class="fx-row">'+bc209('Continuar editando','continuar')+bc209('Descartar edição','abandonar')+bc209('Salvar e sair','guardar','','fx-primary')+'</div>');
+}
+async function agirCfg209(op,id,extra){
+ if(!podeCfg()||ocupado)return;
+ if(!cfg209)abrirCentral209();
+ const a=cfg209,cat=a.cat;
+ if(op.startsWith('cp-')&&a.grupo==='fichas')return acaoProduto209(a,op,id);
+ if(op==='continuar'){fechar();a.depois=null;return}
+ if(op==='abandonar'||op==='guardar'){
+  const cb=a.depois;fechar();
+  if(op==='guardar')await enviarCfg209('salvar');
+  else {a.cat=structuredClone(ui.s.central209.rascunho||ui.s.central209.catalogo);a.id='';a.sujo=false}
+  return cb?.();
+ }
+ if(op==='vincular'){
+  const m=by(ui.s.maquinas,id);
+  if(!m.id||a.grupo!=='maquinas')return;
+  await agirCfg209('novo','maquinas',postoMaquina(m));
+  Object.assign(by(cat.maquinas,a.id),{nome:nomeFila(m),patrimonio:m.id,modelo:m.nome,operacao:m.uso});
+  return render();
+ }
+ if(op==='salvar')return enviarCfg209('salvar');
+ if(op==='ativar'){
+  if(!a.simular||a.sujo||!confirm('Ativar esta configuração para a equipe? As O.S. abertas mantêm seu roteiro.'))return;
+  return enviarCfg209('ativar',{confirmar:true,motivo:raiz.querySelector('[data-cfg-motivo]')?.value||''});
+ }
+ if(op==='restaurar'&&confirm('Preparar um rascunho da versão selecionada?'))return enviarCfg209('restaurar',{revisao:Number(id)});
+ if(op==='descartar'&&confirm('Descartar o rascunho compartilhado pela gestão?'))return enviarCfg209('descartar');
+ if(op==='simular'){if(a.sujo)return aviso('Salve o rascunho antes de simular.');a.simular=true;a.id='';render();raiz.scrollTop=0;return}
+ if(op==='cancelar'){
+  if(a.sujo&&!confirm('Descartar as mudanças desta ficha?'))return;
+  if(a.anterior){a.cat=a.anterior.cat;a.sujo=a.anterior.sujo}a.id='';a.anterior=null;render();return;
+ }
+ if(op==='excluir'){
+  const item=by(cat[a.grupo],id),u=ui.s.central209.impacto.uso[id]||{};
+  if(!id.startsWith('cfg-'))return;
+  if(Object.values(u).some(n=>Number(n)>0)){
+   const uso=raiz.querySelector('.cfg209-uso');if(uso){uso.open=true;uso.scrollIntoView({block:'center'})}
+   return aviso('Cadastro com vínculos. Confira o uso antes de inativar.');
+  }
+  if(!confirm('Remover “'+item.nome+'” do rascunho? A exclusão depende da validação do servidor e da ativação.'))return;
+  cat[a.grupo]=cat[a.grupo].filter(x=>x.id!==id);a.id='';a.sujo=true;render();return;
+ }
+ if(op==='subir'||op==='descer')return ordenar209(id,op==='subir'?-1:1);
+ if(op==='duplicar'){
+  const x=structuredClone(by(cat[a.grupo],id));
+  x.id=novoId209();x.nome+=' · cópia';if(a.grupo==='maquinas')x.patrimonio='';
+  if(a.grupo==='processos')x.origem='';
+  if(x.ordem)x.ordem=cat[a.grupo].length+1;
+  cat[a.grupo].push(x);a.id=x.id;a.sujo=true;render();raiz.scrollTop=0;return;
+ }
+ if(a.sujo&&['voltar','inicio','grupo','atalho'].includes(op))return permitirSaida209(()=>agirCfg209(op,id,extra));
+ if(op==='voltar')return sairCfg209();
+ if(op==='atalho'){
+  if(id==='origem'){
+   const t=document.querySelector('[data-tab="controle"]');
+   if(!t||t.disabled||t.hidden)return aviso('Abra as Configurações do PCP principal com uma conta autorizada.');
+   await sair();t.click();return;
+  }
+  cfg209=null;
+  if(['pessoas','liberacao','postos'].includes(id)){abaAjuste=id==='liberacao'?'maquinas':id;return abrir('acessos')}
+  return abrir(id);
+ }
+ a.simular=false;
+ if(op==='inicio'||op==='grupo'){
+  a.grupo=op==='grupo'?id:'';a.busca='';a.status='';a.id='';
+ }else if(op==='editar'||op==='novo'){
+  a.anterior={cat:structuredClone(cat),sujo:a.sujo};
+  if(op==='editar'){
+   if(extra)a.grupo=extra;
+   a.id=id;
+  }else{
+   a.grupo=id==='fila'?'setores':id;
+   const k=a.grupo;
+   const inicial=k==='setores'?{tipo:id==='fila'?'fila':'setor',grupo:'Produção',mapa:true,planejamento:id!=='fila',ordem:cat.setores.length+1}:
+    k==='maquinas'?{setor:extra||'impressao',operacao:({router:'corte',uv:'brindes',recorte:'recorte',brindes:'brindes'})[extra]||'impressao',patrimonio:'',manutencao:false}:novoAvancado(k,cat);
+   const item={nome:'',...inicial,id:novoId209(),ativo:true};
+   if(extra&&k==='cards')item.setor=extra;
+   cat[k].push(item);a.id=item.id;a.sujo=true;
+  }
+ }
+ render();raiz.scrollTop=0;
+}
+function gerenciarSetor209(id){
+ if(!podeCfg())return '';
+ const b=(l,k,r,x)=>bc209(l,k,r).replace('data-cfg=', 'data-extra="'+h(x)+'" data-cfg=');
+ return '<div class="fx-row">'+b('Editar','editar',id,'setores')+b('+ Máquina','novo','maquinas',id)+bc209('Processos','grupo','processos')+b('Modelo do card','novo','cards',id)+'</div>';
+}
+
+// Configuração de processos, modelos e estados. Simulações sem eventos de produção.
+const avancado209=(()=>{
+ const visoes=new WeakMap(), campos={
+  item:['Item e serviço','Item 01 · Letra caixa','O.S.'],quantidade:['Quantidade e material','2 un. · Chapa 3 mm','Item'],
+  maquina:['Máquina','Router · exemplo','Planejamento'],destino:['Próxima etapa','Pintura','Roteiro'],
+  motivo:['Motivo de espera','Aguarda peça da face','Etapa'],tempo:['Tempo no setor','No setor há 2 h · Espera 35 min','Passagens'],
+  jpg:['Imagens','2 JPG · revisão 3','Pranchas'],componente:['Componente','Corpo da letra','Roteiro']
+ };
+ const todos=Object.keys(campos),perfis={todos:'Todos os perfis permitidos',pcp:'PCP',posto:'Posto',gestao:'Gestão',tv:'TV'};
+ const modelo=()=>({setor:'',operacao:'',maquina:'',produto:'',perfil:'todos',cor:'#3856bc',campos:[...todos],destaque:'item',checklist:'',obrigatorios:[],etiqueta:'',prioridade:false});
+ const novo=tipo=>tipo==='cards'?modelo():tipo==='estados'?{cor:'#536681',visivel:true,motivos:'',alerta:0}:
+  {familia:'',produto:'',material:'',acabamento:'',servico:'',saida:'',tipoLetra:'',etapas:[]};
+ const tela=o=>{if(!visoes.has(o))visoes.set(o,{indice:0,ausentes:new Set(),simular:false,modo:'pc',aberto:false});return visoes.get(o)};
+ const operacoes=cat=>cat.operacoes||ui.s?.catalogoCaminhos?.operacoes||[];
+ const saidas=cat=>cat.saidas||ui.s?.catalogoCaminhos?.saidas||[];
+ const cor=x=>/^#[0-9a-f]{6}$/i.test(x)?x:'#3856bc';
+ const ativos=xs=>(xs||[]).filter(x=>x.ativo!==false);
+ const rotulo=(x,i)=>(i+1)+'. '+(x.nome||'Nova etapa')+(x.componente?' · '+x.componente:'');
+ const grid=(...itens)=>'<div class="adv209-grid">'+itens.join('')+'</div>';
+ const ac=(id,txt,k='',cl='',bloq=false,aria='')=>'<button type="button" class="fx-btn '+cl+'" data-a209="'+id+'" data-index="'+h(k)+'"'+(bloq?' disabled':'')+(aria?' aria-label="'+h(aria)+'" title="'+h(aria)+'"':'')+'>'+h(txt)+'</button>';
+ const aviso=txt=>'<p class="adv209-info">'+h(txt)+'</p>';
+ const opts=map=>Object.entries(map).map(([id,nome])=>({id,nome}));
+ const fld=(o,k,l,extra='',tipo='text',lim=120)=>campo(l,'<input data-a209-field="'+k+'" type="'+tipo+'" value="'+h(tipo==='color'?cor(o[k]):o[k])+'" maxlength="'+lim+'" '+extra+'>');
+ const area=(o,k,l,n=800)=>campo(l,'<textarea data-a209-field="'+k+'" maxlength="'+n+'" rows="3">'+h(o[k])+'</textarea>');
+ const check=(o,k,l)=>'<label class="adv209-check"><input type="checkbox" data-a209-field="'+k+'"'+(o[k]?' checked':'')+'>'+h(l)+'</label>';
+ const lista=(o,k,l,items,vacio='Escolher')=>{
+  const actual=o[k]||'',pendiente=actual&&!items.some(x=>x.id===actual);
+  return campo(l,'<select data-a209-field="'+k+'">'+(vacio?'<option value="">'+h(vacio)+'</option>':'')+
+   (pendiente?'<option selected value="'+h(actual)+'">Revisar vínculo · '+h(actual)+'</option>':'')+options(items,actual)+'</select>');
+ };
+ const nome=(arr,id)=>by(arr,id).nome||'A definir';
+ function maquinas(cat,t){
+  const op=by(operacoes(cat),t.operacao);
+  return ativos(cat.maquinas).filter(m=>(!t.setor||m.setor===t.setor)&&(!op.id||op.uso&&m.operacao===op.uso)).map(m=>({...m,nome:(m.apelido||m.nome)+' · '+(m.patrimonio||m.id)+(m.manutencao?' · Manutenção':m.patrimonio?'':' · Prevista')}));
+ }
+ const setores=(cat,t)=>ativos(cat.setores).filter(s=>!t.operacao||s.id===by(operacoes(cat),t.operacao).setorId||s.id.startsWith('cfg-')&&s.planejamento);
+ const sep=(t,d='')=>'<div class="adv209-section"><b>'+h(t)+'</b><small>'+h(d)+'</small></div>';
+ const idEtapa=ts=>{let n=1;while(ts.some(t=>t.id==='p'+n))n++;return 'p'+n};
+ const vazioEtapa=(ts,depende=[])=>({id:idEtapa(ts),nome:'',setor:'',operacao:'',maquina:'',componente:'',depende,prazo:0,documento:'',responsavel:'',liberacao:'',retrabalho:'',tipoTinta:'',cor:'',opcional:false,conferencia:false});
+ function origens(ts,i){
+  const ret=new Set([ts[i].id]);
+  for(let n=i;n>=0;n--)if(ret.has(ts[n].id))for(const d of ts[n].depende||[])ret.add(d);
+  return ret;
+ }
+ function simular(o,cat,faltas=[]){
+  const ts=o.etapas||[], reter=new Set(faltas),alertas=[],feitas=new Map(),chaves=new Set(),ids=new Set();
+  const fim=ts.at(-1),dados=[];
+  if(!ts.length||ts.length>16)alertas.push('Monte uma sequência de 1 a 16 operações.');
+  const saida=by(saidas(cat),o.saida);
+  if(!saida.id)alertas.push('Defina como o produto será entregue.');
+  for(const [k] of saida.fim||[]){
+   const destino=by(cat.setores,k);
+   if(!destino.ativo||!destino.planejamento)alertas.push('Libere '+(destino.nome||k)+' no planejamento para esta saída.');
+  }
+  if(o.tipoLetra&&!ts.some(t=>['corpo','montagem-letras','soldagem','montar-letras','pintura'].includes(t.operacao)))alertas.push('Revise o tipo de letra. O roteiro não inclui letras ou pintura.');
+  for(const [i,t] of ts.entries()){
+   const dep=t.depende||[],op=by(operacoes(cat),t.operacao),m=by(cat.maquinas,t.maquina),erros=[],pend=[];
+   const chave=JSON.stringify([t.operacao,t.setor,String(t.componente||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' '),[...dep].sort()]);
+   if(!t.id||ids.has(t.id))erros.push('Identificação repetida ou ausente');
+   if(!String(t.nome||'').trim()||!ativos(cat.setores).some(k=>k.id===t.setor&&k.planejamento))erros.push('Informe nome e setor ativo disponível no planejamento');
+   if(!op.id||!(op.setorId===t.setor||String(t.setor).startsWith('cfg-')&&by(cat.setores,t.setor).planejamento))erros.push('Operação divergente do setor');
+   if(chaves.has(chave))erros.push('Etapa repetida. Identifique o componente ou a ligação');
+   chaves.add(chave);
+   if(t.opcional&&(t===fim||t.conferencia))erros.push('Conferência e última etapa são obrigatórias');
+   if(t===fim&&op.preparacao)erros.push('Inclua produção após o preparo');
+   if(!!String(t.tipoTinta||'').trim()!==!!String(t.cor||'').trim())erros.push('Complete o tipo e a cor da tinta');
+   if((t.tipoTinta||t.cor)&&t.operacao!=='pintura')erros.push('Informe tinta e cor apenas na operação de pintura');
+   if(t.retrabalho&&!origens(ts,i).has(t.retrabalho))erros.push('Escolha a própria etapa ou uma de suas origens para o retorno');
+   if(dep.some(id=>!ids.has(id))||new Set(dep).size!==dep.length)erros.push('Revise a ordem e os vínculos. Só entram etapas anteriores');
+   const faltando=dep.filter(id=>!feitas.get(id)?.ok);
+   if(faltando.length)pend.push('Aguarda '+faltando.map(id=>by(ts,id).nome||'etapa').join(', '));
+   if(reter.has(t.id))pend.push('Falta simulada');
+   if(t.maquina&&!maquinas(cat,t).some(a=>a.id===t.maquina))erros.push('Revise máquina e operação');
+   if(m.manutencao)pend.push('Máquina em manutenção');
+   if(t.responsavel&&!ativos(ui.s?.pessoas).some(p=>p.id===t.responsavel))erros.push('Revise a pessoa responsável');
+   const nivel=1+Math.max(0,...dep.map(id=>feitas.get(id)?.nivel||0));
+   const linha={id:t.id,nome:rotulo(t,i),nivel,ok:!erros.length&&!pend.length,erros,pend};
+   feitas.set(t.id,linha);dados.push(linha);ids.add(t.id);
+   for(const msg of erros)alertas.push('Etapa '+(i+1)+' · '+msg);
+  }
+  const usados=new Set([fim?.id]);
+  for(const t of [...ts].reverse())if(usados.has(t.id))for(const d of t.depende||[])usados.add(d);
+  const soltas=ts.filter(x=>!usados.has(x.id));
+  if(soltas.length)alertas.push('Conecte à etapa final também '+soltas.map(t=>t.nome||'etapa sem nome').join(', ')+'.');
+  return {alertas,dados,ok:!alertas.length&&dados.every(x=>x.ok),saida:o.saida};
+ }
+ function relatorio(o,cat){
+  const st=tela(o),ts=o.etapas||[],resultado=simular(o,cat,[...st.ausentes]);
+  const status=resultado.alertas.length?'<div class="adv209-warn">'+resultado.alertas.map(x=>'<div>'+h(x)+'</div>').join('')+'</div>':'';
+  if(!st.simular)return status;
+  return status+'<div class="adv209-sim">'+sep('Simulação de dependências','Marque uma falta para ver quais etapas ficam em espera. O teste não aprova documentos, máquinas ou pessoas.')+
+   resultado.dados.map((r,i)=>'<div class="adv209-result"><label><input type="checkbox" data-a209-falta="'+i+'" '+(st.ausentes.has(r.id)?'checked':'')+'> Falta</label><div><b>'+h(r.nome)+'</b><small>'+h([ts[i].maquina?nome(cat.maquinas,ts[i].maquina):'',ts[i].tipoTinta,ts[i].cor,...r.erros,...r.pend].filter(Boolean).join(' · '))+'</small></div>'+tag(r.ok?'Onda '+r.nivel:r.erros.length?'Revisar':'Em espera',r.ok?'mint':r.erros.length?'red':'gold')+'</div>').join('')+
+   '<p>'+h(resultado.ok?'As dependências permitem chegar à conferência.':'Conferência de produção bloqueada.')+'</p>'+aviso('Onda indica a ordem lógica. Etapas da mesma onda podem correr em paralelo. A disponibilidade técnica é verificada no posto.')+'</div>';
+ }
+ function ordem(k,i,tam,nome){
+  return '<div class="adv209-updown">'+ac(k+'-up','↑',i,'',!i,'Subir '+nome)+ac(k+'-down','↓',i,'',i===tam-1,'Descer '+nome)+'</div>';
+ }
+ function processo(o,cat){
+  const ts=o.etapas||[],st=tela(o),i=Math.max(0,Math.min(st.indice,ts.length-1)),t=ts[i],esgotou=ts.length>=16;
+  st.indice=i;
+  const saida=by(saidas(cat),o.saida);
+  const rota=ts.map((p,j)=>'<article data-a209-step="'+j+'" class="adv209-step '+(i===j?'adv209-current':'')+'">'+
+    '<button type="button" draggable="true" data-a209="selecionar" data-index="'+j+'" class="adv209-open" aria-pressed="'+(i===j)+'"><strong>'+h(rotulo(p,j))+'</strong><small>'+h((p.depende||[]).length?'Após '+p.depende.map(id=>ts.findIndex(d=>d.id===id)+1).join(' + '):'Início independente')+'</small></button>'+
+    ordem('passo',j,ts.length,rotulo(p,j))+'<span class="adv209-drop" data-a209-link="'+j+'">Solte aqui para conectar</span></article>').join('');
+  let ed='';
+  if(t){
+   const op=by(operacoes(cat),t.operacao);
+   const pais=origens(ts,i);
+   const etapas=ts.slice(0,i+1).map((d,j)=>({id:d.id,nome:rotulo(d,j)})).filter(d=>pais.has(d.id));
+   const deps=ts.slice(0,i).map((d,j)=>'<label class="adv209-check"><input type="checkbox" data-a209-dep="'+j+'" '+((t.depende||[]).includes(d.id)?'checked':'')+'>'+h(rotulo(d,j))+'</label>').join('');
+   const err=(t.depende||[]).filter(id=>!ts.slice(0,i).some(d=>d.id===id));
+   ed='<div class="adv209-editor" data-a209-etapa="'+i+'">'+sep('Etapa '+(i+1)+' de '+ts.length,'Selecione uma operação para preencher o setor.')+
+    grid(lista(t,'operacao','Operação',operacoes(cat),'Selecione a operação'),lista(t,'setor','Setor ou fila',setores(cat,t),'Escolha o setor'),fld(t,'nome','Nome no cartão'),fld(t,'componente','Componente'),lista(t,'maquina','Máquina prevista',maquinas(cat,t),'A distribuir'),fld(t,'prazo','Prazo em minutos · 0 sem prazo','min="0" step="1"','number'))+
+    (t.setor==='pintura'||t.operacao==='pintura'||t.tipoTinta||t.cor?grid(fld(t,'tipoTinta','Tipo de tinta','placeholder="Ex. PU fosco"','text',80),fld(t,'cor','Cor ou referência','placeholder="Ex. Azul RAL 5015"','text',80)):'')+
+    (op.uso?aviso('O vínculo organiza a previsão de '+op.nome+'. O PCP confirma as condições antes de executar.'):'')+
+    (deps||err.length?'<fieldset class="adv209-deps"><legend>Aguardar estas etapas</legend>'+deps+(err.length?ac('reparar','Remover vínculo inválido',i,'fx-danger'):'')+'</fieldset>':'')+
+    '<details class="adv209-extra"><summary>Condições, documentos e retorno</summary>'+
+    grid(lista(t,'responsavel','Responsável',ativos(ui.s?.pessoas),'A definir'),fld(t,'documento','Documento ou JPG exigido'),lista(t,'retrabalho','Em caso de retrabalho',etapas,'Seguir regra do PCP'),area(t,'liberacao','Condição de liberação',400))+
+    grid(check(t,'opcional','Etapa opcional'),check(t,'conferencia','Conferência intermediária'))+'</details>'+
+    '<div class="adv209-tools">'+ac('duplicar','Duplicar etapa',i,'fx-soft',esgotou)+ac('remover','Remover etapa',i,'fx-danger')+'</div></div>';
+  }
+  return grid(fld(o,'familia','Família de produto'),fld(o,'produto','Produto'),fld(o,'material','Material'),fld(o,'acabamento','Acabamento'),fld(o,'servico','Serviço'),fld(o,'tipoLetra','Tipo de letra, se houver','','text',80),lista(o,'saida','Saída após conferência',saidas(cat),'Decisão do PCP'))+
+    sep('Roteiro · '+ts.length+' de 16 operações','Arraste a etapa sobre outra para ordenar ou na faixa para conectar. Pelo toque, use as setas e os pré-requisitos.')+
+    '<div class="adv209-tools">'+ac('adicionar','+ Etapa','','fx-primary',esgotou)+ac('paralela','+ Frente paralela','','fx-soft',esgotou||!ts.length)+ac('simular',st.simular?'Fechar simulação':'Simular fluxo','','fx-soft')+'</div>'+
+    (ts.length?'<div class="adv209-layout"><div class="adv209-steps">'+rota+'</div>'+ed+'</div>':aviso('Adicione a primeira etapa para iniciar o roteiro.'))+
+    '<div class="adv209-end"><b>Conferir produção</b> → '+h(saida.nome||'Definir saída')+(saida.fim?.length?'<small>'+h(saida.fim.map(k=>k[1]).join(' → '))+'</small>':'')+'</div>'+
+    aviso('A conferência final é obrigatória. Cada saída inclui os passos do PCP. Limite de 100 etapas na O.S., somando todos os itens.')+'<div data-a209-out aria-live="polite">'+relatorio(o,cat)+'</div>';
+ }
+
+ const modos={pc:'Computador',cel:'Celular',posto:'Posto',tv:'TV'};
+ const visiveis=o=>Array.isArray(o.campos)?o.campos.filter(k=>todos.includes(k)):[...todos];
+ const corBorda=(c)=>'style="--adv209-cor:'+cor(c)+'"';
+ function marca(o){
+  return (o.etiqueta?'<span class="adv209-mark">'+h(o.etiqueta)+'</span>':'')+(o.prioridade?tag('Destaque do modelo','blue'):'');
+ }
+ const listaCheck=o=>o.checklist?'<div class="adv209-list">'+String(o.checklist).split('\n').filter(x=>x.trim()).map(x=>'<span>□ '+h(x)+'</span>').join('')+'</div>':'';
+ function previa(o){
+  const st=tela(o);
+  return '<div class="adv209-preview adv209-'+st.modo+'"><div class="adv209-sample" '+corBorda(o.cor)+'>'+
+   '<div class="fx-between fx-row"><small>O.S. 004 · Item 01</small>'+tag('Em espera','gold')+'</div>'+marca(o)+'<strong>Montar o conjunto</strong>'+
+   visiveis(o).map(k=>'<div class="'+(o.destaque===k?'adv209-highlight':'')+'">'+(st.aberto?'<small>'+h(campos[k][0])+(o.obrigatorios?.includes(k)?' *':'')+'</small>':'')+h(campos[k][1])+'</div>').join('')+
+   (!visiveis(o).includes('motivo')?tag('Aguarda peça da face','gold'):'')+
+   (st.aberto?listaCheck(o)+aviso('Ações conforme perfil e situação da tarefa.'):'')+'</div></div>';
+ }
+ function card(o,cat){
+  const keys=visiveis(o),ordre=[...keys,...todos.filter(k=>!keys.includes(k))];
+  return (o.id==='padrao'?aviso('Este é o modelo geral para todos os perfis. Para mudar os critérios de uso, faça uma cópia.'):sep('Onde aplicar','Combine os critérios. Os espaços em branco abrangem todas as opções permitidas.')+
+   grid(lista(o,'perfil','Perfil',opts(perfis),''),lista(o,'operacao','Operação',operacoes(cat),'Todas'),lista(o,'setor','Setor',setores(cat,o),'Todos'),lista(o,'maquina','Máquina',maquinas(cat,o),'Todas'),fld(o,'produto','Produto')))+
+   sep('Cartão compacto','Escolha os campos e use as setas para ordenar. A origem de cada dado aparece abaixo do nome.')+
+   '<div class="adv209-fields">'+ordre.map((k,i)=>'<div class="adv209-fieldrow"><label class="adv209-check"><input type="checkbox" data-a209-visivel="'+k+'" '+(keys.includes(k)?'checked':'')+'><span>'+h(campos[k][0])+'<small>'+h(campos[k][2])+' · Leitura</small></span></label>'+
+    (keys.includes(k)?'<label class="adv209-check"><input type="checkbox" data-a209-obrigatorio="'+k+'" '+(o.obrigatorios?.includes(k)?'checked':'')+'>Obrigatório</label>'+ordem('campo',i,keys.length,campos[k][0]):'<small>Oculto</small>')+'</div>').join('')+'</div>'+
+   aviso('Identificação, restrições técnicas e alertas continuam visíveis. Um campo obrigatório em falta gera um aviso no cartão. O PCP edita o dado na origem.')+
+   grid(lista(o,'destaque','Campo em destaque',keys.map(k=>({id:k,nome:campos[k][0]})),'Nenhum'),fld(o,'etiqueta','Etiqueta'),fld(o,'cor','Cor da borda','','color'),check(o,'prioridade','Destacar o modelo'),area(o,'checklist','Checklist · um item por linha'))+
+   '<div class="adv209-tools">'+ac('padrao','Restaurar aparência padrão','','fx-soft')+'</div>'+
+   sep('Prévia com dados de exemplo','As permissões da pessoa e os controles de segurança permanecem em vigor.')+
+   '<div class="adv209-tools">'+Object.entries(modos).map(([k,v])=>ac('modo',v,k,tela(o).modo===k?'fx-primary':'')).join('')+ac('abrir',tela(o).aberto?'Ver compacto':'Ver ficha aberta','','fx-soft')+'</div>'+
+   '<div data-a209-out>'+previa(o)+'</div>';
+ }
+ const selo=o=>'<div class="adv209-state" '+corBorda(o.cor)+'><b>'+h(o.nome||estados[o.id])+'</b> · '+h(estados[o.id]||'Estado do PCP')+(Number(o.alerta)>0?' · Alerta após '+h(o.alerta)+' h':'')+(o.visivel===false?' · Oculto no filtro':'')+'</div>';
+ function estado(o){
+  return sep('Estado do fluxo · '+(estados[o.id]||'PCP'),'O nome muda na visualização. O relógio, as permissões e as transições seguem a regra original.')+
+   grid(fld(o,'ordem','Posição','min="1" step="1"','number'),fld(o,'cor','Cor de identificação','','color'),fld(o,'alerta','Alerta em horas · 0 desativa','min="0" step="1" placeholder="Sem limite extra"','number'),check(o,'visivel','Exibir nos filtros'))+
+   area(o,'motivos','Motivos de referência · um por linha')+aviso('Ocultar o filtro preserva as tarefas e os alertas do quadro.')+'<div data-a209-out>'+selo(o)+'</div>';
+ }
+ const conteudo=(tipo,o,cat)=>(tipo==='processos'?processo(o,cat):tipo==='cards'?card(o,cat):estado(o))+'<div data-a209-msg role="alert"></div>';
+ const render=(tipo,o,cat)=>'<div class="adv209-root">'+conteudo(tipo,o,cat)+'</div>';
+ function conectar(tipo,o,cat,painel,mudar){
+  const root=painel.querySelector('.adv209-root');
+  if(!root)return;
+  const st=tela(o),ts=o.etapas||[],proc=tipo==='processos',cart=tipo==='cards';
+  const mostrar=txt=>{root.querySelector('[data-a209-msg]').textContent=txt};
+  const pintar=(grava=false,seletor='')=>{
+   if(grava)mudar();
+   root.innerHTML=conteudo(tipo,o,cat);
+   if(seletor)root.querySelector(seletor)?.focus({preventScroll:true});
+  };
+  const resumo=()=>{root.querySelector('[data-a209-out]').innerHTML=proc?relatorio(o,cat):cart?previa(o):selo(o)};
+  function atribuir(el){
+   const key=el.getAttribute('data-a209-field'),pos=el.closest('[data-a209-etapa]'),t=pos?ts[+pos.dataset.a209Etapa]:o;
+   if(!t||!key)return;
+   const original=t[key];
+   t[key]=el.type==='checkbox'?el.checked:el.type==='number'?Number(el.value):el.value;
+   if(key==='operacao'){
+    const op=by(operacoes(cat),t.operacao),ant=by(operacoes(cat),original);
+    if(op.id&&!setores(cat,t).some(x=>x.id===t.setor))t.setor=op.setorId;
+    if(proc&&op.id&&(!t.nome||t.nome===ant.operacao))t.nome=op.operacao||op.nome;
+   }
+   if(['operacao','setor'].includes(key)&&t.maquina&&!maquinas(cat,t).some(x=>x.id===t.maquina))t.maquina='';
+   if(['operacao','setor','saida','destaque','perfil'].includes(key))return pintar(true,'[data-a209-field="'+key+'"]');
+   if(proc&&pos&&(key==='nome'||key==='componente'))root.querySelector('.adv209-current strong').textContent=rotulo(t,st.indice);
+   mudar();resumo();
+  }
+  root.oninput=e=>{const el=e.target;if(el.hasAttribute('data-a209-field')&&el.tagName!=='SELECT'&&el.type!=='checkbox')atribuir(el)};
+  root.onchange=e=>{
+   const el=e.target;
+   if(el.hasAttribute('data-a209-field')){if(el.tagName==='SELECT'||el.type==='checkbox')atribuir(el);return}
+   const f=el.getAttribute('data-a209-falta'),d=el.getAttribute('data-a209-dep'),k=el.getAttribute('data-a209-visivel'),req=el.getAttribute('data-a209-obrigatorio');
+   if(f!=null&&ts[f]){
+    if(el.checked)st.ausentes.add(ts[f].id);else st.ausentes.delete(ts[f].id);
+    resumo();root.querySelector('[data-a209-falta="'+f+'"]')?.focus({preventScroll:true});return;
+   }
+   if(d!=null&&ts[d]){const t=ts[st.indice],id=ts[d].id;t.depende=(t.depende||[]).filter(x=>x!==id);if(el.checked)t.depende.push(id);return pintar(true,'[data-a209-dep="'+d+'"]')}
+   if(k&&todos.includes(k)){
+    o.campos=visiveis(o).filter(x=>x!==k);if(el.checked)o.campos.push(k);
+    if(!el.checked){o.obrigatorios=(o.obrigatorios||[]).filter(x=>x!==k);if(k===o.destaque)o.destaque=''}
+    return pintar(true,'[data-a209-visivel="'+k+'"]');
+   }
+   if(req&&todos.includes(req)){o.obrigatorios=(o.obrigatorios||[]).filter(x=>x!==req);if(el.checked)o.obrigatorios.push(req);mudar();resumo()}
+  };
+  function mover(i,j){
+   const a=proc?ts:visiveis(o);if(i===j||a[i]==null||a[j]==null)return;
+   const novo=[...a];novo.splice(j,0,...novo.splice(i,1));
+   if(proc){
+    if(novo.some((t,k)=>[...(t.depende||[]),...(t.retrabalho&&t.retrabalho!==t.id?[t.retrabalho]:[])].some(id=>novo.findIndex(d=>d.id===id)>=k)))return mostrar('Revise as dependências e o retorno de retrabalho antes de inverter estas etapas.');
+    ts.splice(0,ts.length,...novo);st.indice=j;
+   }else o.campos=novo;
+   pintar(true,proc?'.adv209-current button':'[data-a209-visivel="'+novo[j]+'"]');
+  }
+  root.onclick=e=>{
+   const b=e.target.closest('[data-a209]');if(!b||b.disabled)return;
+   const id=b.dataset.a209,x=b.dataset.index,i=Number(x),t=ts[i];
+   if(id.endsWith('-up')||id.endsWith('-down'))return mover(i,i+(id.endsWith('-up')?-1:1));
+   if(id==='selecionar'){st.indice=i;return pintar(false,'.adv209-current button')}
+   if(id==='simular'){st.simular=!st.simular;if(!st.simular)st.ausentes.clear();pintar();root.querySelector('.adv209-sim')?.scrollIntoView({block:'nearest'});return}
+   if(id==='modo'){st.modo=x;return pintar()}
+   if(id==='abrir'){st.aberto=!st.aberto;return pintar()}
+   if(id==='padrao'){
+    if(!confirm('Restaurar campos, destaque, cor, etiqueta e checklist neste rascunho? Os critérios de aplicação serão mantidos.'))return;
+    const def=modelo();for(const k of ['cor','campos','destaque','checklist','obrigatorios','etiqueta','prioridade'])o[k]=def[k];return pintar(true);
+   }
+   if(!proc)return;
+   if(['adicionar','paralela','duplicar'].includes(id)&&ts.length<16){
+    if(id==='duplicar'&&t){
+     const copia={...t,id:idEtapa(ts),nome:((t.nome||'Etapa').slice(0,112)+' · cópia'),depende:[...(t.depende||[])]};
+     if(copia.retrabalho===t.id)copia.retrabalho=copia.id;ts.splice(i+1,0,copia);st.indice=i+1;
+    }else{ts.push(vazioEtapa(ts,id==='adicionar'&&ts.length?[ts.at(-1).id]:[]));o.etapas=ts;st.indice=ts.length-1}
+    return pintar(true,'[data-a209-field=operacao]');
+   }
+   if(id==='remover'&&t&&confirm('Remover esta etapa do rascunho e desfazer seus vínculos? Revise os pré-requisitos e os retornos.')){
+    ts.splice(i,1);for(const u of ts){u.depende=(u.depende||[]).filter(v=>v!==t.id);if(u.retrabalho===t.id)u.retrabalho=''}
+    st.ausentes.delete(t.id);return pintar(true);
+   }
+   if(id==='reparar'&&t){t.depende=[...new Set((t.depende||[]).filter(v=>ts.slice(0,i).some(u=>u.id===v)))];return pintar(true)}
+  };
+  let origem=-1;
+  root.ondragstart=e=>{
+   const b=e.target.closest('[data-a209=selecionar]');if(!b)return;
+   origem=Number(b.dataset.index);e.stopPropagation();e.dataTransfer.setData('text/plain','etapa-'+origem);e.dataTransfer.effectAllowed='move';root.classList.add('adv209-drag');
+  };
+  root.ondragover=e=>{if(origem>=0&&e.target.closest('[data-a209-step]')){e.preventDefault();e.stopPropagation()}};
+  root.ondragend=()=>{origem=-1;root.classList.remove('adv209-drag')};
+  root.ondrop=e=>{
+   const el=e.target.closest('[data-a209-step]');if(origem<0||!el)return;
+   e.preventDefault();e.stopPropagation();const i=origem,j=Number(el.dataset.a209Step);root.ondragend();
+   if(!e.target.closest('[data-a209-link]'))return mover(i,j);
+   if(i>=j)return mostrar('Conecte uma etapa anterior à que vai recebê-la.');
+   ts[j].depende=[...new Set([...(ts[j].depende||[]),ts[i].id])];st.indice=j;pintar(true);
+  };
+ }
+
+ // Reorganiza apenas o que o renderizador original já liberou para a pessoa.
+ // Preserva identificação, motivo, participação, tinta, alerta, ação e destino obrigatório.
+ function aplicar(html,t,m,est){
+  if(!m&&!est)return html;
+  const tpl=document.createElement('template');
+  tpl.innerHTML=html;
+  const raiz=tpl.content.querySelector('button.fx-card[data-fx=tarefa]');
+  if(!raiz)return html;
+  const faixa=raiz.firstElementChild,et=faixa?.querySelector('.fx-badge');
+  if(est&&et){
+   if(est.nome)et.textContent=est.nome;
+   if(est.cor){et.style.setProperty('--adv209-cor',cor(est.cor));et.classList.add('adv209-badge')}
+   const emEspera=t.estado==='espera';
+   if(['fila','espera','retrabalho'].includes(t.estado)&&Number(est.alerta)>0&&(emEspera?t.tempo?.espera:t.tempo?.setor)>=Number(est.alerta)*3600000){
+    faixa.insertAdjacentHTML('afterend',tag((emEspera?'Espera':'Permanência no setor')+' de '+est.alerta+' h ou mais','red'));
+   }
+  }
+  if(!m||m.ativo===false)return tpl.innerHTML;
+  const titulo=raiz.querySelector(':scope > strong');
+  if(!titulo)return tpl.innerHTML;
+  const filhos=[...raiz.children],clock=raiz.querySelector(':scope > .fx-clock');
+  const ant=titulo.previousElementSibling;
+  const parte=t.componente&&ant?.tagName==='SMALL'&&ant.textContent===t.componente?ant:null;
+  const produto=filhos.find(x=>x.tagName==='SMALL'&&x!==parte&&!x.textContent.startsWith('Depois · '));
+  const qtd=titulo.nextElementSibling,esp=raiz.querySelector(':scope > .fx-espec');
+  const motivo=raiz.querySelector(':scope > .fx-reason');
+  const destino=filhos.find(x=>x.tagName==='SMALL'&&x.textContent.startsWith('Depois · '));
+  const jpg=clock&&[...clock.children].find(x=>/^\d+ JPG$/.test(x.textContent));
+  const refs={item:produto,quantidade:qtd?.tagName==='DIV'&&!qtd.className?qtd:null,maquina:esp,destino,motivo,tempo:clock,jpg,componente:parte};
+  const chaves=visiveis(m);
+  const essenciais=new Set(['motivo']);
+  if(clock?.querySelector('.fx-badge'))essenciais.add('tempo');
+  if(esp&&(t.tipoLetra||t.pintura||t.setorId==='pintura'||esp.textContent.includes('Tinta')))essenciais.add('maquina');
+  if(m.cor){raiz.style.setProperty('--adv209-cor',cor(m.cor));raiz.classList.add('adv209-model')}
+  if(jpg)jpg.remove();
+  const ordem=document.createDocumentFragment();
+  for(const k of [...chaves,...todos.filter(x=>!chaves.includes(x))]){
+   const no=refs[k];if(!no)continue;
+   if(!chaves.includes(k)&&!essenciais.has(k)){no.remove();continue}
+   if(k===m.destaque)no.classList.add('adv209-highlight');
+   if(k==='jpg')no.classList.add('adv209-jpg');
+   ordem.appendChild(no);
+  }
+  if(!produto&&m.destaque==='item')titulo.classList.add('adv209-highlight');
+  titulo.after(ordem);
+  const falta=(m.obrigatorios||[]).filter(k=>todos.includes(k)&&({
+   item:!t.itemId,quantidade:!(Number(t.qtd)>0),maquina:!(t.maquinaId||t.maquinaPlanejadaId),destino:!t.destino?.length&&t.estado!=='concluida',
+   motivo:t.estado==='espera'&&!t.motivo,tempo:t.tempo?.inicio==null,jpg:jpg?.textContent==='0 JPG'||t.estadoPrancha==='Aguardando aprovação',componente:!t.componente
+  })[k]);
+  titulo.insertAdjacentHTML('beforebegin',marca(m));
+  if(falta.length)raiz.insertAdjacentHTML('beforeend',tag('Conferir · '+falta.map(k=>campos[k][0]).join(', '),'gold'));
+  if(m.checklist)raiz.insertAdjacentHTML('beforeend',listaCheck(m));
+  return tpl.innerHTML;
+ }
+ return {novo,simular,render,conectar,aplicar};
+})();
+function novoAvancado(tipo,cat){return avancado209.novo(tipo)}
+function editorAvancado(tipo,obj,cat){return avancado209.render(tipo,obj,cat)}
+function conectarAvancado(tipo,obj,cat,area,mudar){return avancado209.conectar(tipo,obj,cat,area,mudar)}
+function simularProcesso209(obj,cat,faltas=[]){return avancado209.simular(obj,cat,faltas)}
+function aplicarModelo209(html,t,modelo,estado){return avancado209.aplicar(html,t,modelo,estado)}
+
+
 function acessos(){
  const {s,ctx}=ui;if(!ctx.gestao)return avisoVazio('Acesso reservado à gestão.');
  const ativos=s.pessoas.filter(p=>p.ativo),p=by(ativos,verId).id?by(ativos,verId):ativos[0],id=p?.id;
  verId=id;const a=s.acessos.filter(a=>a.pessoaId===id);
  const esc=s.aprovadores.find(g=>g.pessoaId===id);
  const marcar=list=>'<div class="fx-row">'+s.setores.map(k=>chk('setores',k.nome,list?.includes(k.id),k.id)).join('')+'</div>';
- const coletivo=s.piloto?painel('<div class="fx-row fx-between"><div>'+tag('Toda a equipe · Só consulta','mint')+'<h2>Mapa de todos os setores</h2></div>'+btn('Ver como a equipe','mapa-equipe','','fx-soft')+'</div><p>Quem entra no PCP pode consultar os 17 setores e as 20 filas de apoio. As O.S., os JPGs e os comandos continuam com as permissões individuais abaixo.</p>'):'';
+ const coletivo=s.piloto?painel('<div class="fx-row fx-between"><div>'+tag('Toda a equipe · Só consulta','mint')+'<h2>Mapa de todos os setores</h2></div>'+btn('Ver como a equipe','mapa-equipe','','fx-soft')+'</div><p>Quem entra no PCP pode consultar os setores e as filas de apoio. As O.S., os JPGs e os comandos continuam com as permissões individuais abaixo.</p>'):'';
  const cab='<div class="fx-stats fx-ajustes">'+[['pessoas','Pessoas e acessos'],['maquinas','Máquinas'],['postos','Aparelhos']].map(([id,n])=>btn(n,'ajuste',id,id===abaAjuste?'fx-selected':'')).join('')+'</div>';
  if(abaAjuste==='maquinas')return cab+painel('<details open><summary>'+(s.piloto?'Máquinas':'Máquinas e veículos do Patrimônio')+'</summary>'+(s.piloto?catalogoPiloto(s):'')+forms('recurso',campo('Ativo',sel('ativo',s.piloto?s.maquinas.map(comRotulo):[...s.maquinas,...s.veiculos]))+(s.piloto?chk('setores','Vincular ao setor do Patrimônio',true,'cadastro'):marcar())+chk('disponivel','Disponibilidade e condições validadas')+sub('Salvar recurso no piloto'))+'</details>');
  if(abaAjuste==='postos')return cab+painel('<details open><summary>Aparelhos autorizados</summary>'+s.terminais.map(t=>'<div class="fx-row fx-list">'+h(t.nome)+' '+(t.revogado?'Revogado':btn('Revogar aparelho','posto.revogar',t.id))+'</div>').join('')+forms('posto.criar',campo('Posto',input('nome','','text','required'))+campo('Validade em dias',input('dias',30,'number','min=1 max=180'))+marcar()+sub('Gerar código único'))+'</details>');
@@ -852,16 +2905,46 @@ async function sair(){
  if(dedicado){location.assign('./');return}
  raiz.hidden=true;modo='';credencial='';
 }
-async function acao(op,id){
+async function acao(op,id,el){
  if(op==='fechar-dialogo')return fechar();
  if(op==='sair')return sair();
  if(op==='desvincular'&&modo==='posto'&&!demo&&!ui.ctx&&!ocupado){
   if(!confirm('Desvincular este aparelho? Pendências da sessão anterior não poderão ser reenviadas. Será preciso um novo código da gestão.'))return;
   localStorage.removeItem(local);terminal=null;sessao='';geracao++;login();return;
  }
+ if(op==='opcao-vinil'&&caminho&&!caminho.paralelo&&['impressao','recorte'].includes(id)){
+  const i=caminho.passos.indexOf('acabamento'),pos=i<0?caminho.passos.length:i;
+  if(!caminho.passos.includes(id)){
+   caminho.passos.splice(pos,0,id);
+   if(caminho.detalhes)caminho.detalhes.splice(pos,0,null);
+   render()
+  }
+  return;
+ }
  if(op==='reiniciar')return abrirFluxo(false);
+ if(op==='usar-modelo209'&&ui.ctx?.pcp){
+  const m=by(ui.s.modelos209,id),o=by(ui.s.os,osId),item=by(o.itens,el.dataset.item);
+  if(!m.id||!item.id||rota!=='roteiro'||el.dataset.os!==o.id)return aviso('Reabra o roteiro deste item.');
+  if(!confirm('Planejar o item '+item.id+' com “'+m.nome+'”? A conferência de produção será incluída.'))return;
+  await executar({tipo:'os.modelo',modeloId:id,osId:o.id,itemId:item.id,revisao:ui.s.revisao209,
+   ...(caminho?.catalogoId?{catalogoId:caminho.catalogoId,catalogoVersao:caminho.catalogoVersao,confirmarCatalogo:caminho.confirmarCatalogo}:{}),
+   equipePlanoId:['entrega','instalacao'].includes(m.saida)?caminho?.equipePlanoId:''});
+  if(caminho?.itemId===item.id)caminho=null;return;
+ }
  if(op==='mapa-equipe'&&ui.ctx?.gestao&&mostraMapa())return abrirMapaEquipe(raiz);
  if(!ui.ctx)return;
+ if(permitePlano208(ui.s,ui.ctx)){
+  if(op==='vincular208'&&ui.ctx.pcp&&rota==='roteiro'){
+   const equipePlanoId=el.closest('[data-vinculo208]').querySelector('[data-time208]').value;
+   return executar({tipo:'os.equipePlano',osId,itemId:id,equipePlanoId});
+  }
+  if(op.startsWith('kit.'))return acaoKits(op,id,el);
+  if(op.startsWith('saida.'))return acaoSaidas208(op,id,el);
+  if(op.startsWith('central.'))return acaoGestao208(op,id,el);
+  if(op.startsWith('biblio.'))return acaoBiblioteca208(op,id,el);
+  if(op.startsWith('compra.'))return suprir208.acao(op,id,el);
+  if(op.startsWith('recurso208.'))return acaoRecursos208(op,id,el);
+ }
  if(op==='perfis'&&demo)return modal('<h2>Experimentar outro perfil</h2><p>O exemplo fica nesta página até você recarregar.</p><div class="fx-grid">'+
  [['pcp','Planejamento • PCP'],['aprovar','Aprovação de layouts'],['gestao','Gestão e acessos'],['posto','Funcionário • ID do RH']].map(([k,v])=>btn(v,'simular',k,'fx-soft')).join('')+btn('Restaurar o exemplo','reset')+'</div>');
  if(op==='reset'&&demo){if(confirm('Reiniciar os dados fictícios e descartar as alterações locais?'))location.reload();return}
@@ -869,26 +2952,31 @@ async function acao(op,id){
   if(fila.length)return aviso('Confirme o envio antes da troca.');
   limpar();demo.perfil(id==='posto'?'pcp':id);return abrirFluxo(id==='posto');
  }
- if(op==='voltar')return abrir(['quadro','carteira','roteiro','metricas','materiais','setores'].includes(ramo)?ramo:'quadro');
- if(op==='mapa-setor'&&mostraMapa()&&by(mapaEmpresa,id).id){filtro='';filaSetor=id;return abrir('setores')}
+ if(op==='voltar')return abrir(['quadro','carteira','roteiro','metricas','materiais','setores','central','recursos'].includes(ramo)?ramo:'quadro');
+ if(op==='mapa-setor'&&mostraMapa()&&by(mapaAtual(),id).id){filtro='';filaSetor=id;return abrir('setores')}
  if(op==='ajuste'&&ui.ctx.gestao){abaAjuste=id;return render()}
  if(op==='nav'){filtro='';filaSetor='';marcado='';return abrir(id)}
  if(op==='mover')return escolher(by(ui.s.tarefas,id));
  if(op==='abrir-maquina'){
-  const m=by(ui.s.maquinas,id);
+  const m=by(filas209(ui.s),id);
   if(!m.id||!ui.s.piloto)return;
-  filtro='';marcado='';filaSetor=postoMaquina(m);abrir('quadro');
+  filtro='';marcado='';filaSetor=postoMaquina(m);abrir('carteira');
   return acao('ir-fila',m.id);
  }
  if(op==='ir-fila')return [...raiz.querySelectorAll('[data-fila-id]')].find(k=>k.dataset.filaId===id)?.scrollIntoView({block:'nearest',inline:'center'});
- if(op==='retornar-fila'){filaSetor='';filtro='';marcado='';return abrir(rota)}
+ if(op==='retornar-fila'){filaSetor='';marcado='';return abrir(rota)}
  if(op==='selecionar'){marcado=id;const x=raiz.querySelector('.fx-trilhos')?.scrollLeft;render();const el=raiz.querySelector('.fx-trilhos');if(el)el.scrollLeft=x||0;return}
- if(op==='atribuir-fila')return escolher(by(ui.s.tarefas,marcado),id,true);
+ if(op==='atribuir-fila'){
+  const t=by(ui.s.tarefas,marcado);
+  if(!t.id||filtro&&t.estado!==filtro||t.setorId!==filaSetor||rota==='quadro'&&t.osId!==osId||!movel(t))return aviso('Escolha um cartão visível.');
+  return escolher(t,id,true);
+ }
  if(op==='fila-maquina')return escolher(by(ui.s.tarefas,id),'-',true);
- if(op==='filtro'){filtro=id;return render()}
- if(op==='setor'){filtro='';filaSetor=id;return abrir(rota==='quadro'?'quadro':'carteira')}
+ if(op==='filtro'){marcado='';filtro=id;return render()}
+ if(op==='setor'){marcado='';filaSetor=id;return abrir(rota==='quadro'?'quadro':'carteira')}
  if(op==='nova')return abrir('nova');
  if(op==='atualizar'||op==='desfazer-envio'){
+  if(cfg209){const v=cfg209.volta;await ler();atraso=false;if(podeCfg()){abrirCentral209();cfg209.volta=v}else{cfg209=null;rota='quadro'}return render()}
   if(op==='desfazer-envio'&&!confirm('Conferir o estado registrado e retirar a tentativa pendente deste aparelho?'))return;
   await ler();if(op==='desfazer-envio'){fila=[];guardarEnvio(null)}atraso=false;
   if(rota==='tarefa'&&!by(ui.s.tarefas,tid).id)rota='quadro';
@@ -937,6 +3025,11 @@ async function acao(op,id){
 }
 async function enviar(f){
  const key=f.dataset.form,id=f.dataset.id,fd=new FormData(f),v=Object.fromEntries(fd);
+ if(key==='atribuir'&&v.soInstrucoes)v.soInstrucoes=true;
+ if(key==='os.tinta'){
+  const t=by(ui.s.tarefas,id);
+  return executar({tipo:key,id,osId:t.osId,itemId:t.itemId,pintura:{tipo:v.tipoTinta,cor:v.corTinta}});
+ }
  if(key==='mover'||key==='distribuir')return confirmarMover(f,key,id,v);
  if(key==='login'){
   if(ocupado)return;
@@ -991,8 +3084,27 @@ async function enviar(f){
  }
  return executar({...v,tipo:key,osId,id,setores});
 }
-// A prévia e o atalho no PCP geral usam exclusivamente o catálogo da tela.
-// Não iniciam sessão de produção, nem carregam O.S., JPGs, pessoas ou permissões.
+// A leitura avulsa da equipe pede só a projeção do mapa. Nenhuma O.S. é transferida.
+async function carregarMapa209(caixa,corpo){
+ const sessaoMapa=AUTH.cracha();
+ if(!sessaoMapa)return;
+ const mensagem=document.createElement('small');
+ mensagem.textContent='Carregando mapa da equipe…';corpo.before(mensagem);
+ try{
+  const res=await fetch(API_BASE+'/pcp-sync',{method:'POST',cache:'no-store',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+sessaoMapa},
+   body:JSON.stringify({action:'fluxoPCP',op:'mapa'}),signal:AbortSignal.timeout(12000)});
+  if(!res.ok)throw Error('Falha na leitura');
+  const dados=await res.json();
+  if(!caixa.open||AUTH.cracha()!==sessaoMapa)return;
+  if(!Array.isArray(dados.mapa))throw Error('Mapa indisponível');
+  mapaEquipe209=dados.mapa;
+  const input=corpo.querySelector('[data-busca-setores]');
+  if(input&&!input.value)corpo.innerHTML=setoresTela(true);
+  else if(input)corpo.querySelector('[data-lista-setores]').innerHTML=mapaSetores(input.value,true);
+  mensagem.textContent='Mapa ativo · v'+dados.versao;
+ }catch{mensagem.textContent='Mapa de referência. A atualização não foi confirmada. Feche e abra de novo para tentar.'}
+}
 function abrirMapaEquipe(pai){
  if(!pai||pai.hidden||pai.classList.contains('hidden')||pai.querySelector('[data-equipe-mapa]'))return;
  const origem=document.activeElement;
@@ -1002,6 +3114,7 @@ function abrirMapaEquipe(pai){
  caixa.innerHTML='<div class="fx-wrap"><div class="fx-row fx-between"><h1>Mapa da equipe</h1>'+btn('Voltar','fechar-mapa')+'</div><div data-corpo-mapa>'+setoresTela(true)+'</div></div>';
  pai.append(caixa);
  const corpo=caixa.querySelector('[data-corpo-mapa]');
+ if(!ui.ctx)carregarMapa209(caixa,corpo);
  caixa.addEventListener('input',ev=>{
   ev.stopPropagation();
   if(ev.target.matches('[data-busca-setores]'))corpo.querySelector('[data-lista-setores]').innerHTML=mapaSetores(ev.target.value,true);
@@ -1015,7 +3128,7 @@ function abrirMapaEquipe(pai){
   corpo.innerHTML=fx==='nav'?setoresTela(true):detalheEquipe(key);
   caixa.scrollTop=0;corpo.querySelector('button,input')?.focus({preventScroll:true});
  });
- caixa.addEventListener('close',()=>{caixa.remove();origem?.focus()},{once:true});
+ caixa.addEventListener('close',()=>{mapaEquipe209=null;caixa.remove();origem?.focus()},{once:true});
  caixa.showModal();
 }
 function iniciar(){
@@ -1034,7 +3147,7 @@ function iniciar(){
    atalho.onclick=()=>{if(contaComum()&&AUTH.cracha())abrirMapaEquipe(app)};
    new MutationObserver(exibir).observe(app,{attributes:true,attributeFilter:['class']});exibir();
   }
-  if(app&&['','#quadro','#setores'].includes(location.hash)){
+  if(app&&['','#quadro','#setores','#catalogo','#ordens-mubi'].includes(location.hash)){
    const destinoInicial=location.hash;
    const obs=new MutationObserver(iniciarSetores);
    function iniciarSetores(){
@@ -1065,7 +3178,8 @@ setInterval(async()=>{
   if(gen!==geracao||ocupado||!ui.s)return;
   if(r.ctx.id!==uid){limpar();return}
   const mudou=r.s.versao>ui.s.versao;
-  const revogou=ui.ctx.aprova!==r.ctx.aprova||JSON.stringify(ui.ctx.escopo)!==JSON.stringify(r.ctx.escopo)||ui.s.tarefas.some(t=>!r.s.tarefas.some(x=>x.id===t.id))||ui.s.pranchas.some(p=>!r.s.pranchas.some(x=>x.id===p.id&&x.versao===p.versao));
+  const revogou=ui.ctx.pcp!==r.ctx.pcp||ui.ctx.gestao!==r.ctx.gestao||ui.ctx.aprova!==r.ctx.aprova||JSON.stringify(ui.ctx.escopo)!==JSON.stringify(r.ctx.escopo)||ui.s.tarefas.some(t=>!r.s.tarefas.some(x=>x.id===t.id))||ui.s.pranchas.some(p=>!r.s.pranchas.some(x=>x.id===p.id&&x.versao===p.versao));
+  if(rota==='central'&&atualizarTV208(r)){if(mudou)avisarRevisao();return}
   if(!revogou&&(arrastando||raiz.querySelector('dialog').open)){if(mudou)avisarRevisao();return}
   if(revogou||modo==='posto'||(!previa.length&&['quadro','carteira','metricas','setores'].includes(rota))){
    if(!mudou&&!revogou&&(!['quadro','metricas','tarefa'].includes(rota)||raiz.querySelector('dialog').open))return;

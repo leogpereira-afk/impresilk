@@ -1605,7 +1605,7 @@ Deno.serve(async (req: Request) => {
         .eq("chave","impressao-acabamento").eq("ativo",true).maybeSingle();
       if (adesao.error) return resp({error:"Não foi possível validar a ativação do piloto."},503);
       const escopo = escopoAutorizado(adesao.data, Date.now(), Deno.env.get("PCP_FLUXO_ATIVO"), Deno.env.get("PCP_FLUXO_EMPRESA"));
-      const result = await atenderFluxo(body, { sb, cracha, cfg:getCfg, ...escopo,
+      const result = await atenderFluxo(body, { sb, cracha, cfg:getCfg, ...escopo, produtos209:true,
         rh:()=>lerRegistrosRH("colaboradores","registro->idPessoa,registro->>nome,registro->>dataDesligamento,registro->>statusId,registro->idPessoaBloqueado,registro->>empresa,registro->idPessoaAnteriores")
       });
       if (result instanceof Blob) return new Response(result, {headers:{...CORS,"Content-Type":"image/jpeg","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});

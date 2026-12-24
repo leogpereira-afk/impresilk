@@ -427,5 +427,5 @@
       finally{b.disabled=false;}
     };
   }
-  root.PCPVisitas=Object.freeze({render});
+  root.PCPVisitas=Object.freeze({render,pdf});
 })(window);
