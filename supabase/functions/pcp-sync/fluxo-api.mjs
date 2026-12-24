@@ -57,7 +57,7 @@ async function guardar(db,nova){
 function selecionarPosto(s,id,agora){
  return exigir(s.terminais.find(t=>t.id===id&&!t.revogado&&t.ate>agora),'Este terminal precisa de autorização da gestão.',403);
 }
-const camposExternos=['frotaPlano210','baseProdutos209','pessoas','maquinas','veiculos','pedidos','equipes','evidencias','fontes','janelas','equipesPlano208','financeiro208'];
+const camposExternos=['elencoPCP211','frotaPlano210','baseProdutos209','pessoas','maquinas','veiculos','pedidos','equipes','evidencias','fontes','janelas','equipesPlano208','financeiro208'];
 export function pessoasRH(rows,piloto=false){
  return rows.filter(g=>typeof g.idPessoa==='string'&&/^\d{6}$/.test(g.idPessoa)).map(g=>({
   id:g.idPessoa,nome:String(g.nome||''),ativo:(!piloto||g.empresa==='Impresilk'&&!rows.some(a=>arr(a.idPessoaAnteriores).includes(g.idPessoa)))&&!!g.nome&&!g.idPessoaBloqueado&&!g.dataDesligamento&&['ativo','experiencia','direcao','aviso'].includes(g.statusId)
@@ -114,7 +114,7 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamen
  const ids=Object.keys(escopo.ordens||{});
  s.janelas=Array.isArray(escopo.turnos)&&escopo.turnos.length&&escopo.turnos.every(t=>Number.isSafeInteger(t.inicio)&&Number.isSafeInteger(t.fim)&&t.inicio>=0&&t.fim>t.inicio)?escopo.turnos:null;
  const [pessoas,config,ativos,patrimonio,origens]=await Promise.all([
-  rh(),piloto?(planejamento?Promise.resolve().then(()=>cfg?.()).catch(()=>null):null):cfg(),sb.from('painel_registros').select('id,registro->>tipo,registro->>nome,registro->especificacao->>lugares,registro->>status').eq('colecao','ativo').in('registro->>tipo',['maquina','veiculo']),
+  rh(),piloto?(planejamento?Promise.resolve().then(()=>cfg?.()).catch(()=>null):null):cfg(),sb.from('painel_registros').select('id,registro->>tipo,registro->>nome,registro->especificacao->>lugares,registro->>status,lugaresAntigos:registro->>lugares,placa:registro->especificacao->>placa,modelo:registro->especificacao->>marcaModelo,registro->disponivel,registro->manutencao').eq('colecao','ativo').in('registro->>tipo',['maquina','veiculo']),
   piloto?sb.from('painel_registros').select('origem:registro->>origemAtivoId,setor:registro->>setorSigla,situacao:registro->>situacao').eq('colecao','patrimonio'):{data:[]},
   piloto?sb.rpc(produtos209?'pcp_fluxo_candidatas209':'pcp_fluxo_candidatas'):ids.length?sb.from('pcp_registros').select('id,registro').eq('colecao','os').eq('apagado',false).in('id',ids):{data:[]}
  ]);
@@ -127,7 +127,11 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamen
  });
  s.veiculos=recursos.filter(a=>a.classe==='veiculo');s.maquinas=recursos.filter(a=>a.classe==='maquina');
  // Recursos de planejamento não habilitam a saída nem substituem a autorização do veículo.
- if(piloto&&produtos209&&planejamento)s.frotaPlano210=frotaPrevista210(linha(ativos),linha(patrimonio));
+ if(piloto&&produtos209&&planejamento){
+  const {frota,prevista}=elencoFrota211(linha(ativos),linha(patrimonio));
+  s.frotaPlano210=prevista;
+  s.elencoPCP211={frota,marcas:marcas211(s.equipesPlano208,config?.performancePCP?.equipes)};
+ }
  const fonte=linha(origens);
  if(piloto)exigir(fonte?.em&&Array.isArray(fonte.ordens),'A carteira do Mubi está indisponível ou sem atualização há mais de duas horas. Tente atualizar novamente.',503);
  const rows=piloto?fonte.ordens:fonte;
@@ -220,6 +224,30 @@ export function ordensMubi210(cache,em){
    tipo:seguro(x.tipo),data:/^\d{4}-\d{2}-\d{2}/.test(x.data)?x.data.slice(0,10):'',produtos};
  });
 }
+// Só a carteira corrente do ERP. Consulta opcional, fora do estado salvo da oficina.
+// Um lote incompleto ou vencido não vira zero, nem usa o histórico como substituto.
+export function painelMubi211(carteira,espelho,agora){
+ const recente=em=>Number.isFinite(Date.parse(em))&&agora>=Date.parse(em)-60000&&agora-Date.parse(em)<=7200000;
+ const valido=a=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length>0&&Object.keys(a).every(n=>/^\d{1,20}$/.test(n));
+ const temLista=recente(carteira?.em)&&valido(carteira?.ordens)&&Object.values(carteira.ordens).every(x=>['PRODUCAO','CONCLUIDO','PAUSADO','PENDENTE'].includes(x));
+ const prazoValido=d=>d===''||typeof d==='string'&&d>'1900-01-01'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+ const temDatas=recente(espelho?.em)&&valido(espelho?.prazos)&&Object.values(espelho.prazos).every(prazoValido);
+ if(!temLista&&!temDatas)return null;
+ const maisNovo=temDatas&&(!temLista||Date.parse(espelho.em)>Date.parse(carteira.em));
+ const numeros=Object.keys(maisNovo?espelho.prazos:carteira.ordens);
+ const iguais=temDatas&&numeros.length===Object.keys(espelho.prazos).length&&numeros.every(n=>Object.hasOwn(espelho.prazos,n));
+ return {em:Date.parse(maisNovo?espelho.em:carteira.em),numeros,
+  prazos:iguais?espelho.prazos:null,prazosEm:iguais?Date.parse(espelho.em):null};
+}
+async function lerPainel211(sb,agora){
+ // Cada integração pode estar em atualização. Uma falha não bloqueia o trabalho.
+ const [lista,datas]=await Promise.allSettled([
+  Promise.resolve().then(()=>sb.from('painel_pcp_comercial_carteira').select('em,ordens').maybeSingle()),
+  Promise.resolve().then(()=>sb.from('pcp_meta').select('valor').eq('chave','carteira_prazos211').maybeSingle())
+ ]);
+ const obter=r=>r.status==='fulfilled'&&!r.value?.error?r.value?.data:null;
+ return painelMubi211(obter(lista),obter(datas)?.valor,agora);
+}
 export async function atenderFluxo(b,dep){
  const {empresa,sb}=dep;
  exigir(/^[a-z0-9_-]{1,64}$/i.test(empresa),'Piloto ainda não ativado.',403);
@@ -228,7 +256,7 @@ export async function atenderFluxo(b,dep){
  const row=linha(await tab().select('estado,revisao').eq('empresa',empresa).maybeSingle());
  const s=row?.estado||vazio(empresa);
  // Configurar a estrutura não deve persistir recálculos originados pela leitura.
- const original=b.op==='executar'&&String(b.cmd?.tipo).startsWith('estrutura.')?structuredClone(s):null;
+ const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao')?structuredClone(s):null;
  if(dep.piloto){
   exigir(empresa==='impresilk'&&(!row||s.piloto===true),'Verifique a configuração do piloto.',409);
   s.piloto=true;
@@ -251,10 +279,20 @@ export async function atenderFluxo(b,dep){
   exigir(dep.piloto&&dep.produtos209&&!auth.terminal&&!ctx.posto&&(ctx.pcp||ctx.gestao),'Entre com a conta pessoal de planejamento ou gestão.',403);
   exigir(s.versao===b.versao&&b.em===s.fontes.em,'A origem mudou. Atualize o quadro para consultar as ordens.',409);
   const cache=linha(await sb.from('painel_cache').select('valor,atualizado_em').eq('chave','ordens').maybeSingle());
-  return {em:s.fontes.em,versao:s.versao,ordens:ordensMubi210(cache,s.fontes.em)};
+  // Na abertura o cliente pede só o recorte atual. O histórico continua sob o mesmo controle de acesso.
+  let ordens=ordensMubi210(cache,s.fontes.em);
+  if(b.numeros211!==undefined){
+   exigir(Array.isArray(b.numeros211)&&b.numeros211.every(n=>typeof n==='string'&&/^\d{1,20}$/.test(n)),'Atualize a carteira para consultar as ordens.',409);
+   const alvo=new Set(b.numeros211);
+   ordens=ordens.filter(o=>alvo.has(o.numero));
+  }
+  return {em:s.fontes.em,versao:s.versao,ordens};
  }
  if(dep.piloto&&dep.produtos209&&!auth.terminal&&(ctx.pcp||ctx.gestao)){
-  const base=linha(await sb.rpc('pcp_fluxo_catalogo209'));
+  const [catalogo209,carteira211]=await Promise.all([sb.rpc('pcp_fluxo_catalogo209'),
+   !ctx.posto&&['ler','executar'].includes(b.op)?lerPainel211(sb,agora):null]);
+  if(carteira211)s.fontes.carteira211=carteira211;
+  const base=linha(catalogo209);
   exigir(Array.isArray(base)&&base.length>0,'Não foi possível carregar o catálogo privado. Atualize o quadro.',503);
   s.baseProdutos209=base;
  }
@@ -291,8 +329,11 @@ export async function atenderFluxo(b,dep){
  }
  const novo=aplicar(s,cmd,ctx);
  if(arquivo&&novo.pranchas.some(p=>p.blobId===cmd.blobId))linha(await bucket.upload(empresa+'/'+cmd.blobId,arquivo,{contentType:'image/jpeg',upsert:false}));
- const persistido=original?{...original,piloto:novo.piloto,estrutura:novo.estrutura,versao:novo.versao,
+ const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'?{}:{estrutura:novo.estrutura}),versao:novo.versao,
   eventos:novo.eventos,historico:novo.historico}:{...novo};for(const k of camposExternos)delete persistido[k];
+ if(cmd.tipo==='quadro.apresentacao'){
+  if(novo.quadro211)persistido.quadro211=novo.quadro211;else delete persistido.quadro211;
+ }
  const dados={empresa,revisao:novo.versao,estado:persistido,atualizado_em:new Date(agora).toISOString()};
  if(auth.terminal){
   const salvo=linha(await sb.rpc('pcp_fluxo_salvar_posto',{p_empresa:empresa,p_terminal:auth.terminal.id,p_pessoa:ctx.id,p_sessao:auth.sessao,p_versao_posto:auth.versao,p_versao:s.versao,p_estado:persistido}));
@@ -358,4 +399,35 @@ export function vinculoInstalacao210(s,o,row,agora){
   }
   return {entregas:saida,aviso:'Divisão registrada na conferência. Nomes pelo cadastro disponível. O resultado oficial segue a apuração da Performance.'};
  }catch{return bloqueio('Não foi possível conferir os registros da entrega.');}
+}
+
+// Mesmos ativos e lotação do elenco PCP. O inventário e a permissão de planejar são distintos.
+export function elencoFrota211(ativos,patrimonio){
+ const normalizados=arr(ativos).filter(a=>a&&typeof a==='object').map(a=>a.tipo==='veiculo'?
+  {...a,lugares:a.lugares??a.lugaresAntigos,nome:typeof a.nome==='string'?a.nome.trim():''}:a);
+ const bens=arr(patrimonio).filter(Boolean);
+ const aptas=frotaPrevista210(normalizados,bens);
+ const limpo=t=>typeof t==='string'?t.trim().slice(0,95):'';
+ const frota=[];
+ for(const a of normalizados){
+  if(a.tipo!=='veiculo'||!limpo(a.id)||!a.nome||frota.some(f=>f.id===a.id))continue;
+  const situacoes=bens.filter(p=>p.origem===a.id);
+  const repetido=normalizados.filter(x=>x.id===a.id).length!==1;
+  if(repetido){frota.push({id:a.id,nome:'Veículo com vínculo duplicado',motivo:'Conferir ID no Painel',lugares:null});continue}
+  const lugares=(typeof a.lugares==='number'||typeof a.lugares==='string'&&/^\d+$/.test(a.lugares.trim()))&&Number.isInteger(+a.lugares)&&+a.lugares>0&&+a.lugares<=100?+a.lugares:null;
+  const motivo=situacoes.length>1?'Patrimônio duplicado':a.manutencao||a.disponivel===false?'Veículo indisponível':
+   situacoes.some(p=>p.situacao!=='uso')?'Sem liberação no Patrimônio':!/^(ativa|ativo)$/i.test(a.status||'')?'Situação a confirmar':
+   !lugares?'Lotação a confirmar':!aptas.some(v=>v.id===a.id)?'Revisar cadastro':'';
+  frota.push({id:a.id,nome:a.nome,modelo:limpo(a.modelo),placa:limpo(a.placa),lugares,motivo});
+ }
+ return {frota:frota.sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR',{numeric:true})),prevista:aptas.filter(a=>frota.some(v=>v.id===a.id&&!v.motivo))};
+}
+export function marcas211(permitidas,cadastro){
+ const animais=new Set(['aguia','leao','pantera','lobo','tigre','falcao','carcara','onca','lobo-guara','touro']);
+ return arr(permitidas).flatMap(e=>{
+  const iguais=arr(cadastro).filter(c=>c?.id===e.id);
+  if(iguais.length!==1||iguais[0].ativo!==true)return [];
+  const {logo,animal}=iguais[0];
+  return [{id:e.id,animal:animais.has(animal)?animal:'',logo:typeof logo==='string'&&logo.length<=40000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(logo)?logo:''}];
+ });
 }

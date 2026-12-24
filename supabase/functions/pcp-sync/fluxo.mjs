@@ -156,6 +156,7 @@ export function visao(s,ctx){
   if(s.piloto){
    vista.planejamento208=true;vista.planoMaquinas=true;
    vista.equipesPlano208=s.equipesPlano208||[];
+   if(s.elencoPCP211)vista.elencoPCP211=s.elencoPCP211;
    // A agenda vem da leitura mais recente, sem regravar a ficha ou alterar o roteiro.
    const atuais=new Map(s.pedidos.map(p=>[p.origemId,p]));
    vista.os=vista.os.map(o=>({...o,itens:o.itens.map(i=>{
@@ -702,6 +703,34 @@ export function aplicar(antes,c,ctx){
  if(antes.eventos.some(e=>e.id===c.evento&&e.por===ctx.id))return antes;
  exigir(c.versaoFluxo===antes.versao,'O quadro mudou. Atualize antes de continuar.',409);
  const s=structuredClone(antes);
+ // Preferência compartilhada de leitura. IDs, filas, produção e cadastros permanecem intactos.
+ if(c.tipo==='quadro.apresentacao'){
+  exigir(s.piloto===true&&ctx.pcp===true&&!ctx.posto&&Number.isSafeInteger(ctx.agora),'Somente o PCP pode configurar o quadro.',403);
+  pessoa(s,ctx.id);
+  const setores=organizacao210(catalogo(s));
+  const canonico=n=>n.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLowerCase();
+  const vistos=new Set(),nomes=new Set();
+  exigir(c.colunas===null||Array.isArray(c.colunas)&&c.colunas.length===setores.length,'A lista de setores mudou. Atualize o quadro.',409);
+  if(c.colunas===null)delete s.quadro211;
+  else{
+   const colunas=c.colunas.map(item=>{
+    const setor=setores.find(k=>k.id===item?.id);
+    exigir(setor&&!vistos.has(item.id),'Revise os setores e a ordem do quadro.');
+    vistos.add(item.id);
+    exigir(typeof item.titulo==='string'&&item.titulo.length<=64&&!/[<>\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(item.titulo)&&typeof item.oculta==='boolean','Revise o nome e a exibição da coluna.');
+    const titulo=item.titulo.trim().replace(/\s+/g,' '),nome=canonico(titulo||setor.nome);
+    exigir(nome&&!nomes.has(nome)&&(!titulo||!setores.some(k=>k.id!==item.id&&canonico(k.nome)===nome)),'Use um nome diferente para cada coluna.');
+    nomes.add(nome);
+    return {id:item.id,titulo:titulo===setor.nome?'':titulo,oculta:item.oculta};
+   });
+   exigir(colunas.some(k=>!k.oculta),'Mantenha ao menos uma coluna no quadro.');
+   s.quadro211=colunas;
+  }
+  s.versao++;
+  s.eventos.push({id:c.evento,por:ctx.id});s.eventos=s.eventos.slice(-2048);
+  s.historico.push({em:ctx.agora,autor:ctx.nome,por:ctx.id,terminal:'',acao:c.tipo,alvo:c.colunas===null?'Colunas originais do quadro':'Apresentação do quadro',osId:'',versao:s.versao});
+  return s;
+ }
  if(c.tipo.startsWith('estrutura.')){
   exigir(s.piloto&&ctx.gestao===true&&!ctx.posto&&Number.isSafeInteger(ctx.agora),'Somente a gestão configura o sistema.',403);
   pessoa(s,ctx.id);
@@ -1332,6 +1361,7 @@ function exibirEstrutura(s,ctx,vista,ampla){
  }
  if(ampla){
   vista.oficina210=organizacao210(cat);
+  if(Array.isArray(s.quadro211))vista.quadro211=s.quadro211;
   const porId=new Map(vista.oficina210.map(k=>[k.id,k]));
   for(const t of vista.tarefas){
    const setor=area210(t);

@@ -1048,6 +1048,21 @@ async function gravarImportadas(sb: any, remotas: any[]) {
   return { novas, atualizadas, conflitosAtualizacao, jaExistiam, total: remotas.length, semNumero, itensAtualizados, itensListaPCP, noDiario };
 }
 
+// Projeção privada da leitura integral. Só o número e o prazo recebido do ERP.
+// Não reaproveitar a agenda local, a previsão calculada ou a baixa da entrega.
+function prazosCarteira211(carteira:any, em:string) {
+  if (!carteira?.remotas?.length || Object.keys(carteira.falhas || {}).length) return null;
+  const prazos:Record<string,string> = Object.create(null);
+  for (const r of carteira.remotas) {
+    const n=String(r.numero||'').trim();
+    if (!/^\d{1,20}$/.test(n) || Object.hasOwn(prazos,n)) return null;
+    const d=r.dataEntrega || '';
+    const t=Date.parse(d+'T12:00:00Z');
+    prazos[n]=/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>'1900-01-01'&&Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===d?d:'';
+  }
+  return {em,prazos};
+}
+
 // Carteira do acompanhamento: concluída na produção ainda aguarda entrega.
 const STATUS_CARTEIRA = ['PRODUCAO', 'PENDENTE', 'PAUSADO', 'CONCLUIDO'];
 /* A CARTEIRA SITUAÇÃO POR SITUAÇÃO, sem jogar fora o que chegou. Medido em
@@ -1765,6 +1780,11 @@ Deno.serve(async (req: Request) => {
         const {novas,jaExistiam} = conciliacao;
         const parcial: any = {em:new Date().toISOString(),ok:true,...conciliacao,temposERP:carteira.tempos,duracoes:{carteiraMs:tCarteira-t0,conciliacaoMs:tConciliacao-tCarteira},duplicatasRemovidas:0};
         await gravarBatimento(parcial);
+        // Indicador auxiliar. Nunca altera a conciliação ou permite uma baixa.
+        if(conciliacao.carteiraCompleta===true){
+          const prazos=prazosCarteira211(carteira,parcial.em);
+          if(prazos)try{await setMeta('carteira_prazos211',prazos)}catch{ /* A leitura anterior tem validade limitada. */ }
+        }
         const baixa = {ok:conciliacao.conflitosCarteira===0,abertasNoPcp:remotas.length,conferidas:remotas.length,semNoticiaDoErp:0,baixadas:conciliacao.arquivadas,restauradas:conciliacao.restauradas,carteiraCompleta:conciliacao.carteiraCompleta!==false};
 
         // Renova o mes corrente de "entregues" (valor entregue da tela de

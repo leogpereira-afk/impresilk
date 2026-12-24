@@ -255,3 +255,19 @@ O dono solicitou “executar e so add o setor de Montagem de portas e outros”.
 ## D-037 · 24/12/2026 · Publicação do fluxo v210 com a carteira completa
 
 O dono confirmou “subir ja quero com todas as o.s” após a apresentação da revisão local. Fonte no chat do PCP. Registro por codex. Publicação do fluxo no servidor e na tela com todos os registros disponíveis da empresa no espelho de ordens do Mubi para consulta pessoal de planejamento e gestão. Mantém a seleção das ordens elegíveis, os acessos e o piloto operacional. Complementa D-036. Aplicada na ação carteira210 e na aba Todas as O.S. A passagem usa somente informações técnicas de publicação.
+
+## D-038 · 24/12/2026 · Carteira atual e planejamento visual
+
+O dono pediu no chat do PCP “vamos alterna as cores aqui” e “ter o total das o.s” na parte superior, tomando como referência o painel do Mubi. Também solicitou “em setores puxar o organograma bonito” e “em instalação puxar as logos das equipes”, além de veículos em Recursos, ranking e gráficos. Registro por codex.
+
+A v211 apresenta a carteira corrente, hoje e atrasadas sem somar esses recortes. A consulta histórica de D-037 continua acessível. Ordenar cartões, subir e descer são ações de visualização. A agenda da frota preserva o vínculo por ID da D-019. Consultar ou simular não autoriza veículo. Os gráficos usam o quadro do PCP, o organograma usa a estrutura publicada no fluxo e o ranking respeita a apuração da Performance. Sem mudança de alçadas, de remuneração ou de pontos. Ver docs/planos/2026-12-24-visual-211.md. Publicação depende de autorização própria.
+
+## D-039 · 24/12/2026 · Painel do fluxo e organização do quadro
+
+O dono pediu no chat do PCP “eu e o pcp pode configurar a tela”, “no card um botao pra ver o lay out” e “o card com os serviço que nao foram planejados”. Registro por codex.
+
+A v211 mostra no topo do quadro e do planejamento o total de O.S. a fazer e as filas por situação do roteiro. Consultar uma fila não abre uma nova ordem. A configuração do quadro pelo PCP e pela direção com planejamento habilitado muda ordem e títulos e permite retirar colunas vazias da vista, com restauração. Nenhum setor é excluído da produção e nenhuma coluna que recebe trabalho permanece oculta. Os layouts mantêm os limites de consulta do perfil, da etapa e da aprovação. Ver docs/planos/2026-12-24-visual-211.md. A solicitação não inclui autorização de publicação.
+
+## D-040 · 24/12/2026 · Autorização de publicação da v211
+
+O dono autorizou no chat do PCP “pode subir a v211 completa no servidor e na tela, conferir os dados reais do mubi e liberar a reserva”. Registro por codex. Complementa D-038 e D-039. A entrega abrange pcp-mubisys e pcp-sync, a tela do fluxo, a conferência de leitura após a sincronização e a devolução da vez. Mantém os limites do piloto e as permissões. Os testes da versão e da distribuição passaram. Ver docs/planos/2026-12-24-visual-211.md.

@@ -134,7 +134,7 @@ function abrir(vista,id=osId,tarefa=''){
  render();raiz.scrollTop=0;
 }
 function limpar(){
- cfg209=null;
+ cfg209=null;recorte211='';
  window.PCPPranchas?.limpar?.();
  if(fila.length)guardarEnvio(fila[0]);
  caminho=null;marcado='';arrastando='';abaAjuste='pessoas';geracao++;ui.s=null;ui.ctx=null;ocupado=false;fila=[];uid='';sessao='';tid='';osId='';escolha='';previa=[];ramo='';filaSetor='';selecionado='';verId='';filtro='';visitaId='';atraso=false;
@@ -372,8 +372,98 @@ function alvoArraste(e){
 function candidatas(s){
  return (s.pedidos||[]).filter(p=>!p.bloqueada&&(s.produtos209?p.itens?.length>0:p.itens?.length===1)&&!s.os.some(o=>o.origemId===p.origemId));
 }
+// Os títulos do quadro são apenas visuais. A produção sempre segue os IDs reais.
+function podeColunas211(s,ctx){
+ return !!(s?.piloto&&s.oficina210?.length&&ctx?.pcp===true&&!ctx.posto);
+}
+function colunas211(s,lista){
+ if(!s.oficina210||!Array.isArray(s.quadro211))return lista;
+ const preferencias=new Map(s.quadro211.map((x,i)=>[x.id,{...x,ordem:i}]));
+ const pos=x=>preferencias.get(x.id)?.ordem??Number.MAX_SAFE_INTEGER;
+ const ocupadas=new Set(s.tarefas.filter(t=>t.estado!=='cancelada'&&(!by(s.os,t.osId).encerrada||t.osId===osId)).map(alvo210));
+ return lista.map(x=>{
+  const p=preferencias.get(x.id);
+  if(!p)return x;
+  return {...x,original211:x.nome,nome:p.titulo||x.nome,oculta211:p.oculta&&!ocupadas.has(x.id)};
+ }).sort((a,b)=>pos(a)-pos(b));
+}
+function trilhos211(s){
+ return colunas211(s,areas210(s)).filter(k=>!k.oculta211||k.id===filaSetor);
+}
+function configurarColunas211(){
+ const {s,ctx}=ui;
+ if(!podeColunas211(s,ctx)||!['quadro','carteira'].includes(rota))return;
+ const d=raiz.querySelector('dialog'),versao=s.versao;
+ const linha=(k,i)=>{
+  const original=k.original211||k.nome;
+  const p=by(s.quadro211,k.id);
+  return '<li data-id="'+h(k.id)+'" data-fora="'+!!p.oculta+'"><span data-num>'+h(i+1)+'</span>'+
+   '<label><small>'+h(original)+'</small><input type="text" maxlength="64" value="'+h(p.titulo||original)+'" aria-label="Nome no quadro de '+h(original)+'"></label>'+
+   '<div><button class="fx-btn" type="button" data-col="antes" aria-label="Mover '+h(original)+' para a esquerda">←</button>'+
+   '<button class="fx-btn" type="button" data-col="depois" aria-label="Mover '+h(original)+' para a direita">→</button>'+
+   '<button class="fx-btn" type="button" data-col="tirar"></button></div></li>';
+ };
+ d.innerHTML='<section class="q211-editor"><header><small>PCP · APRESENTAÇÃO</small><h2 id="q211-titulo">Configurar quadro</h2>'+
+  '<p>A ordem e os nomes valem para o PCP e a Gestão. Remover esconde a coluna só quando estiver vazia. Os setores e os serviços ficam preservados.</p></header>'+
+  '<ol aria-label="Colunas do quadro">'+colunas211(s,s.oficina210).map(linha).join('')+'</ol>'+
+  '<p role="alert" hidden></p><footer><button type="button" class="fx-btn fx-link" data-col="padrao">Restaurar padrão</button>'+
+  btn('Cancelar','fechar-dialogo')+'<button class="fx-btn fx-primary" data-col="salvar" type="button">Salvar quadro</button></footer></section>';
+ const editor=d.firstElementChild,lista=editor.querySelector('ol'),erro=editor.querySelector('[role=alert]');
+ const atualizar=()=>{
+  [...lista.children].forEach((li,i)=>{
+   const fora=li.dataset.fora==='true';
+   li.querySelector('[data-num]').textContent=i+1;
+   li.querySelector('input').disabled=fora;
+   const [antes,depois,tirar]=li.querySelectorAll('button');
+   antes.disabled=i===0;depois.disabled=i===lista.children.length-1;
+   tirar.textContent=fora?'Repor':'Remover';
+   tirar.setAttribute('aria-label',tirar.textContent+' '+li.querySelector('small').textContent+' do quadro');
+  });
+ };
+ atualizar();
+ editor.onclick=async e=>{
+  const b=e.target.closest('button[data-col]');
+  if(!b||ocupado)return;
+  const acao=b.dataset.col,li=b.closest('li');
+  erro.hidden=true;
+  if(li){
+   if(acao==='antes'&&li.previousElementSibling)lista.insertBefore(li,li.previousElementSibling);
+   if(acao==='depois'&&li.nextElementSibling)lista.insertBefore(li.nextElementSibling,li);
+   if(acao==='tirar')li.dataset.fora=li.dataset.fora==='true'?'false':'true';
+   atualizar();
+   (b.disabled?li.querySelector('[data-col=tirar]'):b).focus({preventScroll:true});
+   li.scrollIntoView({block:'nearest'});return;
+  }
+  const reset=acao==='padrao';
+  if(reset&&!confirm('Restaurar a ordem e os nomes do cadastro para todos e exibir todas as colunas?'))return;
+  const colunas=reset?null:[...lista.children].map(l=>{
+   const titulo=l.querySelector('input').value.trim();
+   return {id:l.dataset.id,titulo:titulo===l.querySelector('small').textContent?'':titulo,oculta:l.dataset.fora==='true'};
+  });
+  try{
+   if(!podeColunas211(ui.s,ui.ctx)||versao!==ui.s.versao||atraso)throw Error('O quadro mudou. Feche e atualize antes de editar novamente.');
+   if(!reset&&colunas.every(k=>k.oculta))throw Error('Mantenha ao menos uma coluna no quadro.');
+   for(const campo of editor.querySelectorAll('button,input'))campo.disabled=true;
+   await executar({tipo:'quadro.apresentacao',colunas});
+   if(editor.isConnected){
+    fechar();
+    conteudo.querySelector('[data-fx="colunas211"]')?.focus({preventScroll:true});
+    aviso(reset?'Quadro restaurado.':'Quadro salvo. Colunas com cartões continuam visíveis.');
+   }
+  }catch(err){
+   erro.textContent=err.message;erro.hidden=false;
+   for(const campo of editor.querySelectorAll('button,input'))campo.disabled=false;
+   atualizar();
+  }
+ };
+ d.setAttribute('aria-labelledby','q211-titulo');
+ d.addEventListener('close',()=>{d.removeAttribute('aria-labelledby');editor.remove()},{once:true});
+ d.showModal();
+}
 function seletorSetor(s){
- return '<select data-setor aria-label="Filtrar setor"><option value="">Todos os setores</option>'+options(areas210(s),filaSetor)+'</select>';
+ const combo='<select data-setor aria-label="Filtrar setor"><option value="">Todos os setores</option>'+options(trilhos211(s),filaSetor)+'</select>';
+ if(!podeColunas211(s,ui.ctx))return combo;
+ return '<div class="q211-tools">'+btn('Configurar quadro','colunas211','','fx-soft')+combo+'</div>';
 }
 
 function orientacao208(o,i){
@@ -408,7 +498,7 @@ function escalaPrevista208(s,ctx,selecionada,itemId,gravada=false){
   campo(gravada?'Equipe prevista no roteiro':'Equipe prevista · sem reserva','<select data-time208 '+(gravada&&!ctx.pcp?'disabled':'')+'><option value="">A definir</option>'+options(lista,selecionada)+'</select>')+
   '<p class="fx-muted" data-integrantes208>'+h(e.id?e.pessoas.map(id=>by(s.pessoas,id).nome).filter(Boolean).join(' · ')+(e.incompleta?' · Conferir composição no RH':''):selecionada?'Equipe indisponível. Reveja o vínculo.':'Selecione para ver os integrantes disponíveis no RH.')+'</p>')+
   (gravada?(ctx.pcp&&!semEquipe?btn('Salvar equipe prevista','vincular208',itemId,'fx-soft'):'')+btn('Ver programação','nav','saidas','fx-link'):'')+
-  '<small>'+(ctx.gestao?'Prévia da gestão. O PCP salva o vínculo.':'Planejamento do item. A escala depende da programação de saída.')+'</small></section>';
+  '<small>'+(ctx.gestao&&!ctx.pcp?'Prévia da gestão. O PCP salva o vínculo.':'Planejamento do item. A escala depende da programação de saída.')+'</small></section>';
 }
 function dadosCartao208(s,t){
  const o=by(s.os,t.osId),i=by(o.itens,t.itemId),r=o.caminhos?.find(x=>x.itemId===t.itemId);
@@ -422,7 +512,7 @@ function painelEntrada(s,ctx){
  const disponiveis=candidatas(s);
  const itens=disponiveis.map(p=>'<article class="fx-card fx-pedido"><div class="fx-row fx-between"><small>O.S. '+h(p.numero)+'</small>'+tag('A planejar','gold')+'</div><strong>'+h(p.cliente)+'</strong>'+p.itens.map(i=>produto208(p,i,true)).join('')+'<div class="fx-row fx-between fx-clock"><span>Prazo '+h(dataCurta(p.prazo))+'</span>'+(ctx.pcp?btn('Planejar','os.abrir',p.id,'fx-soft'):ctx.gestao&&s.catalogoCaminhos?btn('Ver caminhos','prever-caminho',p.id,'fx-soft'):'')+'</div></article>').join('');
  const ordem=s.oficina210?.map(k=>k.id)||s.ordem209?.map(k=>k.id)||colunasFixas;
- const etapas=areas210(s).filter(k=>ordem.includes(k.id)).sort((a,b)=>ordem.indexOf(a.id)-ordem.indexOf(b.id)).map(k=>'<section class="fx-col"><div class="fx-lane fx-row fx-between">'+btn(k.nome,'setor',k.id,'fx-link')+tag(0)+'</div>'+
+ const etapas=colunas211(s,areas210(s).filter(k=>ordem.includes(k.id)).sort((a,b)=>ordem.indexOf(a.id)-ordem.indexOf(b.id))).filter(k=>!k.oculta211).map(k=>'<section class="fx-col"><div class="fx-lane fx-row fx-between">'+btn(k.nome,'setor',k.id,'fx-link')+tag(0)+'</div>'+
   (['impressao','router','uv'].includes(k.id)||maquinasDoSetor(s,k.id).length?'<div class="fx-mini">'+maquinasDoSetor(s,k.id).map(m=>'<button type="button" class="fx-btn fx-link" data-fx="abrir-maquina" data-key="'+h(m.id)+'"><b>'+h(nomeFila(m))+'</b>'+tag(m.disponivel?'Ver fila':'Sem liberação',m.disponivel?'mint':'gray')+'</button>').join('')+'</div>':avisoVazio(by(s.setores,k.id).id?'Nenhum cartão neste setor.':'Planejamento · sem cartões'))+'</section>').join('');
  return '<div class="fx-hero"><div><small>CARTEIRA DE PRODUÇÃO</small><h2>Ordens de serviço</h2><p>Pedidos disponíveis para o PCP planejar</p></div><div class="fx-progress"><strong>'+disponiveis.length+'</strong> a planejar</div></div>'+
  barra('Setores e máquinas',seletorSetor(s))+'<div class="fx-trilhos"><section class="fx-col"><div class="fx-lane fx-row fx-between"><b>A planejar</b>'+tag(disponiveis.length)+'</div>'+ (itens||avisoVazio('Nenhum pedido disponível.'))+'</section>'+etapas+'</div>';
@@ -480,6 +570,7 @@ function shell(){
   }});
  raiz.addEventListener('submit',ev=>{if(ev.target.matches('[data-form]')){ev.preventDefault();enviar(ev.target).catch(e=>aviso(e.message))}});
  raiz.addEventListener('input',ev=>{
+  if(ev.target.matches('[data-op-buscar211]'))return filtrarOp211(ev.target);
   if(ev.target.matches('[data-especificar]'))return lerEspecificacao(ev.target);
   if(!mostraMapa()||!ev.target.matches('[data-busca-setores]'))return;
   const lista=raiz.querySelector('[data-lista-setores]');if(lista)lista.innerHTML=mapaSetores(ev.target.value);
@@ -498,6 +589,7 @@ function shell(){
   }
   if(el.matches('[data-order]')){marcado='';caminho=null;filtro='';filaSetor='';abrir(noPlano208()?rota:'quadro',el.value)}
   if(el.matches('[data-exp] select[name=equipeId],[data-exp] select[name=apoioId]'))ajustarMembros208(el.closest('[data-exp]'));
+  if(rota==='saidas'&&el.closest('[data-exp]'))vistas211.atualizar(el.closest('[data-exp]'),ui.s);
   if(el.matches('[data-opcao-mubi]')&&caminho){
    const o=by(rota==='prever-caminho'?candidatas(ui.s):ui.s.os,caminho.osId);
    const i=by(o.itens,caminho.itemId);
@@ -615,7 +707,72 @@ function tarefasMapa(s){
  const ids=setoresPiloto(s);
  return s.tarefas.filter(t=>(s.oficina210||ids.includes(t.setorId))&&!['concluida','cancelada'].includes(t.estado)&&!by(s.os,t.osId).encerrada);
 }
+// A estrutura vem do mapa publicado. Nomes pessoais só na visão de gestão, com vínculo ativo e único.
+function responsavel211(k,equipe){
+ const {s,ctx}=ui;
+ if(equipe||ctx?.posto||ctx?.gestao!==true)return '';
+ const refs=(s?.central209?.catalogo?.setores||[]).filter(x=>x.id===k.id&&x.ativo===true);
+ if(refs.length!==1||!refs[0].responsavel)return '';
+ const p=(s.pessoas||[]).filter(x=>x.id===refs[0].responsavel);
+ return p.length===1&&p[0].ativo===true?p[0].nome||'':'';
+}
+function marca211(titulo,sub,acoes=''){
+ return '<header class="silk211-head"><img alt="" width="50" height="50" src="silk-compacto.webp"><div><h2>'+h(titulo)+'</h2><small>'+h(sub)+'</small></div><div class="fx-row">'+acoes+'</div></header>';
+}
+function estrutura211(equipe){
+ equipe=!!(equipe||mapaDaEquipe());
+ const acoes=!equipe&&podeCfg()?bc209('Gerenciar estrutura','grupo','setores')+novoBtn209('setores')+novoBtn209('fila'):equipe?tag('Só consulta'):'';
+ const setores=mapaAtual(),grupos=new Set(setores.map(k=>k.area));
+ const subt=[grupos.size+' grupos',setores.filter(k=>k.tipo!=='Fila').length+' setores'];
+ const filas=setores.filter(k=>k.tipo==='Fila').length;
+ if(filas)subt.push(filas+' filas de apoio');
+ if(!equipe)subt.push(filas209(ui.s).length+' máquinas');
+ const dica=equipe?'Buscar setor ou fila':podeCfg()?'Buscar setor, máquina ou responsável':'Buscar setor ou máquina';
+ return '<div class="org211">'+marca211('Organograma do PCP',subt.join(' · '),acoes)+
+  '<div class="fx-row fx-between fx-mapa-tools"><input data-busca-setores type="search" aria-label="'+dica+'" placeholder="'+dica+'" autocomplete="off"><small>'+
+  (equipe?'Abra o setor para ver sua função.':'Abra um setor para consultar etapas e filas. A execução depende da liberação do posto.')+
+  '</small></div><div data-lista-setores>'+organograma211('',equipe)+'</div></div>';
+}
+function organograma211(busca,equipe){
+ equipe=!!(equipe||mapaDaEquipe());
+ const {s}=ui,grupos=new Map(),termos=normalizar(busca).split(/\s+/).filter(Boolean);
+ const ordens=equipe?new Set():new Set(s.os.filter(o=>!o.cancelada&&!o.encerrada).map(o=>o.id));
+ const porSetor=new Map();
+ if(!equipe)for(const t of tarefasMapa(s)){
+  if(!ordens.has(t.osId))continue;
+  const id=alvo210(t);
+  if(!porSetor.has(id))porSetor.set(id,[]);
+  porSetor.get(id).push(t);
+ }
+ let total=0;
+ const cores=['#5856bd','#0b827d','#136da3','#af5830','#a74277','#277a53'];
+ for(const k of mapaAtual()){
+  const ms=equipe?[]:recursosMapa(k.id);
+  const nome=responsavel211(k,equipe);
+  const chave=normalizar([k.nome,k.area,k.apelido,k.descricao,aliasSetor[k.id],...(k.filas||[]),...ms.map(m=>m.nome),nome].join(' '));
+  if(!termos.every(x=>chave.includes(x)))continue;
+  const tt=porSetor.get(k.id)||[],esperas=tt.filter(t=>t.estado==='espera').length,refazer=tt.filter(t=>t.estado==='retrabalho').length;
+  const futuras=tt.filter(t=>t.estado==='prevista').length;
+  const sub=equipe?[]:[tt.length+' em aberto',futuras?futuras+' futuras':'',ms.length?ms.length+' máq.':''].filter(Boolean);
+  const sinal=[esperas?esperas+' em espera':'',refazer?refazer+' em retrabalho':''].filter(Boolean).join(' · ');
+  const cor=/^#[\da-f]{6}$/i.test(k.cor)?' style="--org211:'+k.cor+'"':'';
+  const ficha='<button type="button" class="org211-card" data-fx="mapa-setor" data-key="'+h(k.id)+'"'+cor+'>'+
+   '<strong>'+h([k.icone,k.nome].filter(Boolean).join(' '))+'</strong>'+
+   (k.tipo==='Fila'?'<small>Fila de apoio</small>':'')+
+   (nome?'<span>Responsável · '+h(nome)+'</span>':'')+
+   (sub.length?'<small>'+h(sub.join(' · '))+'</small>':'')+
+   (sinal?'<span class="org211-flag">'+h(sinal)+'</span>':'')+'</button>';
+  if(!grupos.has(k.area))grupos.set(k.area,[]);
+  grupos.get(k.area).push(ficha);total++;
+ }
+ if(!total)return avisoVazio('Nenhum setor encontrado. Tente outra palavra.');
+ return '<div class="org211-tree"><div class="org211-root"><b>Impresilk</b><span role="status">'+
+  (termos.length?total+' de '+mapaAtual().length+' no filtro':'Estrutura por área')+'</span></div>'+
+  '<div class="org211-groups">'+[...grupos].map(([area,linhas],i)=>'<section class="org211-group" style="--org211:'+cores[i%cores.length]+'"><h3>'+h(area||'Outros')+'<small>'+linhas.length+'</small></h3>'+
+  '<div>'+linhas.join('')+'</div></section>').join('')+'</div></div>';
+}
 function mapaSetores(busca='',equipe=mapaDaEquipe()){
+ if(ui.s?.oficina210||mapaEquipe209)return organograma211(busca,equipe);
  const {s}=ui;
  const q=normalizar(busca),grupos=new Map(),abertas=equipe?[]:tarefasMapa(s),ids=equipe?[]:setoresPiloto(s);
  for(const k of mapaAtual()){
@@ -633,6 +790,7 @@ function mapaSetores(busca='',equipe=mapaDaEquipe()){
  return [...grupos].map(([nome,b],i)=>'<section class="fx-grupo fx-grupo-'+i%6+'"><h3>'+h(nome)+' <small>'+b.length+'</small></h3><div class="fx-unidades">'+b.join('')+'</div></section>').join('')||avisoVazio('Nenhum setor encontrado. Tente outra palavra.');
 }
 function setoresTela(equipe=mapaDaEquipe()){
+ if(ui.s?.oficina210||mapaEquipe209)return estrutura211(equipe);
  if(equipe)return '<section class="fx-mapa-top"><div><small>IMPRESILK &nbsp; / &nbsp; EQUIPE</small><h2>Setores e filas de trabalho</h2><p>Veja o que cada área faz. As tarefas ficam na sua tela de trabalho.</p></div>'+
   '<div class="fx-mapa-totais">'+linha('Setores',mapaAtual().filter(k=>k.tipo==='Setor').length)+linha('Filas de apoio',mapaAtual().filter(k=>k.tipo==='Fila').length)+'</div></section>'+
   '<div class="fx-row fx-between fx-mapa-tools"><input data-busca-setores type="search" aria-label="Buscar setor ou fila" placeholder="Buscar setor ou fila" autocomplete="off">'+tag('Só consulta')+'</div>'+
@@ -668,6 +826,158 @@ function filaDaEmpresa(){
 const abasPlano208=[['central','Central'],['biblioteca','Biblioteca'],['compras','Compras'],['kits','Lotes e montagem'],['recursos','Recursos'],['saidas','Saídas e instalação']];
 const permitePlano208=(s,c)=>!!(s?.planejamento208&&!c?.posto&&(c?.pcp||c?.gestao));
 const noPlano208=()=>abasPlano208.some(([k])=>rota===k);
+// O total do Mubi inclui hoje e atrasadas. A lista de planejamento é outro recorte.
+// Posição do PCP. Cada O.S. pertence a um único grupo, mesmo com vários produtos.
+const trabalho211=[
+ ['todas','O.S. a fazer','Carteira do PCP','M3 5h18v15H3z M3 10h18 M9 10v10 M15 10v10'],
+ ['sem','Sem planejamento','Nenhum item com roteiro','M4 4h16v16H4z M4 13h5l1 3h4l1-3h5 M12 7v5 M10 10l2 2 2-2'],
+ ['parcial','Roteiro parcial','Faltam itens no plano','M9 5h12 M9 12h12 M9 19h12 M2 5l2 2 3-4 M3 12h1 M3 19h1'],
+ ['aguarda','Sem avanço','Roteiro sem etapa concluída','M12 3a9 9 0 1 0 .01 0 M12 7v5l4 2'],
+ ['andamento','Em andamento','Já houve conclusão de etapa','M3 12h4l3-8 4 16 3-8h4']
+];
+function posicao211(s){
+ const filas=new Map(),vistos=new Set(),linhas=[];
+ for(const t of s.tarefas||[]){
+  if(t.estado==='cancelada')continue;
+  if(!filas.has(t.osId))filas.set(t.osId,[]);
+  filas.get(t.osId).push(t);
+ }
+ function incluir(o,fora){
+  const ref=o.erpId?'erp/'+o.erpId:o.origemId?'origem/'+o.origemId:'id/'+o.id;
+  if(!o.id||vistos.has(ref))return;
+  vistos.add(ref);
+  if(o.encerrada||o.cancelada||!o.itens?.length)return;
+  const tt=fora?[]:filas.get(o.id)||[];
+  const feitos=new Set(tt.map(t=>t.itemId)),pendentes=o.itens.filter(i=>!feitos.has(i.id));
+  const ok=t=>t.estado==='concluida'&&!t.revisar&&!t.pendente;
+  const feitas=tt.filter(ok).length;
+  if(!pendentes.length&&feitas===tt.length)return;
+  const grupo=pendentes.length===o.itens.length?'sem':pendentes.length?'parcial':feitas?'andamento':'aguarda';
+  const aguarda=tt.find(t=>!ok(t)&&t.motivo)?.motivo;
+  const motivo=o.bloqueada?'Origem em revisão':fora?'Ainda fora do quadro':grupo==='sem'?'No quadro, sem roteiro':
+   grupo==='parcial'?pendentes.length+' de '+o.itens.length+' itens sem roteiro':!o.liberada?'Aguarda liberação do PCP':
+   aguarda||(!feitas?'Aguarda a primeira conclusão':feitas+' de '+tt.length+' etapas concluídas');
+  const produto=i=>[i.contexto?.produto||i.nome,i.contexto?.modelo].filter(Boolean).join(' · ');
+  const nomes=(pendentes.length?pendentes:o.itens).map(produto);
+  linhas.push({o,fora,grupo,motivo,nomes,prazo:o.prazo,numero:o.numero,cliente:o.cliente,
+   busca:normalizar([o.numero,o.cliente,...o.itens.map(produto),motivo].join(' '))});
+ }
+ for(const o of s.os)incluir(o,false);
+ for(const o of candidatas(s))incluir(o,true);
+ return ordenar211(linhas,'prazo-asc');
+}
+const podePainel211=(s,c)=>!!(s?.oficina210&&s.piloto&&!c?.posto&&(c?.pcp||c?.gestao));
+function painelTrabalho211(s,c){
+ if(!podePainel211(s,c))return '';
+ if(!Array.isArray(s.pedidos))return avisoVazio('Pedidos indisponíveis. Atualize para consultar a fila de planejamento.');
+ const lista=posicao211(s);
+ const blocos=trabalho211.map(([id,titulo,nota,path])=>{
+  const n=id==='todas'?lista.length:lista.filter(x=>x.grupo===id).length;
+  return '<button type="button" class="pt211-tile" data-fx="pendentes211" data-key="'+id+'" aria-expanded="false" aria-controls="pt211-fila">'+
+   '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg><span>'+titulo+'</span><strong>'+n+'</strong><small>'+nota+'</small></button>';
+ }).join('');
+ return '<section class="pt211" aria-label="Serviços a fazer no PCP"><div class="pt211-total">'+blocos+'</div><div id="pt211-fila" hidden></div></section>';
+}
+function abrirPendentes211(id,botao){
+ const {s,ctx}=ui;
+ if(!podePainel211(s,ctx)||!['quadro','central','carteira'].includes(rota))return;
+ const bloco=botao.closest('.pt211'),area=bloco?.querySelector('#pt211-fila'),tipo=trabalho211.find(x=>x[0]===id);
+ if(!area||!tipo)return;
+ const lista=posicao211(s).filter(x=>id==='todas'||x.grupo===id);
+ const aberto=botao.getAttribute('aria-expanded')==='true';
+ for(const b of bloco.querySelectorAll('.pt211-tile'))b.setAttribute('aria-expanded','false');
+ area.hidden=aberto;area.replaceChildren();if(aberto)return;
+ botao.setAttribute('aria-expanded','true');
+ area.innerHTML='<div class="pt211-bar"><h2>'+tipo[1]+'</h2><input type="search" aria-label="Buscar pendências" placeholder="O.S., cliente ou produto">'+ordem211('Prazo mais próximo')+
+  '<button class="fx-btn" type="button" data-recolher211>Fechar lista</button></div>'+
+  '<p class="fx-muted">Uma vez por O.S. com trabalho pendente no quadro ou disponível para planejar. O histórico e as ordens de consulta ficam em Todas as O.S.</p>'+
+  '<div class="pt211-list"></div><div class="fx-row fx-between"><small aria-live="polite"></small><div class="fx-row"><button class="fx-btn" type="button" data-ant211>Anterior</button><button class="fx-btn" type="button" data-prox211>Próxima</button></div></div>';
+ const q=area.querySelector('input'),ordem=area.querySelector('select'),ant=area.querySelector('[data-ant211]'),prox=area.querySelector('[data-prox211]');
+ const lote=10;let ini=0;
+ const renderLista=()=>{
+  const termos=normalizar(q.value).split(/\s+/);
+  const linhas=ordenar211(lista.filter(x=>termos.every(t=>x.busca.includes(t))),ordem.value);
+  area.querySelector('.pt211-list').innerHTML=linhas.slice(ini,ini+lote).map(({o,fora,motivo,nomes,grupo})=>{
+   const roteiro=!o.bloqueada&&!o.liberada&&(grupo==='sem'||grupo==='parcial'||grupo==='aguarda');
+   const acao=fora?(ctx.pcp?btn('Iniciar planejamento','os.abrir',o.id,'fx-soft'):btn('Ver caminhos','prever-caminho',o.id,'fx-soft')):
+    btn(roteiro?'Ver roteiro':'Ver quadro',roteiro?'pend-roteiro211':'pend-quadro211',o.id,'fx-soft');
+   return '<article><div><b>O.S. '+h(o.numero)+' · '+h(o.cliente)+'</b><small>'+h(nomes.join(' / '))+'</small></div>'+
+    '<div><b>'+h(motivo)+'</b><small>Prazo '+h(dataCurta(o.prazo))+'</small></div>'+acao+'</article>';
+  }).join('')||avisoVazio(lista.length?'Nenhuma O.S. corresponde à busca.':'Nenhuma O.S. nesta situação.');
+  area.querySelector('[aria-live]').textContent=linhas.length?(ini+1)+' a '+Math.min(ini+lote,linhas.length)+' de '+linhas.length+' O.S.':'0 O.S.';
+  ant.disabled=ini===0;prox.disabled=ini+lote>=linhas.length;
+  ant.hidden=prox.hidden=linhas.length<=lote;
+ };
+ q.oninput=ordem.onchange=()=>{ini=0;renderLista()};
+ ant.onclick=prox.onclick=e=>{ini+=e.currentTarget===ant?-lote:lote;renderLista();area.scrollIntoView({block:'start'})};
+ area.querySelector('[data-recolher211]').onclick=()=>{botao.click();botao.focus()};
+ renderLista();
+}
+
+function contar211(s,agora){
+ const c=s.fontes?.carteira211;
+ if(!c||!Array.isArray(c.numeros)||!c.numeros.length||!Number.isFinite(c.em)||agora-c.em>7200000)return null;
+ const hoje=new Date(agora-10800000).toISOString().slice(0,10);
+ const datas=c.prazos&&Number.isFinite(c.prazosEm)&&agora-c.prazosEm<=7200000?c.prazos:null;
+ const linhas=c.numeros.map(numero=>{
+  const prazo=datas?.[numero]||'';
+  return {numero,prazo,faixa:!prazo?'sem':prazo<hoje?'atrasadas':prazo===hoje?'hoje':'depois'};
+ });
+ const quantas=k=>linhas.filter(l=>l.faixa===k).length;
+ return {linhas,em:c.em,prazosEm:datas?c.prazosEm:null,total:linhas.length,
+  hoje:datas?quantas('hoje'):null,atrasadas:datas?quantas('atrasadas'):null,sem:datas?quantas('sem'):null};
+}
+let recorte211='';
+function farol211(s,ctx){
+ if(!s.oficina210||!s.piloto||ctx.posto||!(ctx.pcp||ctx.gestao))return '';
+ const r=contar211(s,ctx.agora);
+ if(!r)return '<div class="os211-sem">Carteira do Mubi indisponível</div>';
+ const botao=(k,t,v)=>'<button type="button" data-fx="farol211" data-key="'+k+'" title="'+h(v==null?'Prazos aguardando sincronização':t+' · Mubi · '+data(k?r.prazosEm:r.em))+'" '+(v==null?'disabled':'')+'><strong>'+(v??'–')+'</strong><span>'+t+'</span></button>';
+ return '<div class="os211-farol" role="group" aria-label="Carteira do Mubi">'+botao('','O.S. no Mubi',r.total)+botao('hoje','Hoje',r.hoje)+botao('atrasadas','Atrasadas',r.atrasadas)+'</div>';
+}
+function seletor211(s,ctx){
+ if(ctx.posto)return '';
+ if(rota==='prever-caminho'&&ctx.gestao)return farol211(s,ctx)+'<div class="os211-acoes">'+btn('Escolher outra O.S.','nova')+'</div>';
+ const i=s.os.findIndex(o=>o.id===osId);
+ const seta=(d,n)=>s.os.length>1?'<button type="button" class="os211-passo" aria-label="'+n+'" title="'+n+'" data-fx="passo211" data-key="'+d+'" '+(!s.os[i+d]?'disabled':'')+'>'+(d<0?'↑':'↓')+'</button>':'';
+ const ordens=s.os.length?'<div class="os211-escolha">'+seta(-1,'O.S. anterior no quadro')+'<select aria-label="Ordem de serviço" data-order>'+options(s.os.map(o=>({id:o.id,nome:'O.S. '+o.numero+'  ·  '+(o.cliente||'Ordem de serviço')})),osId)+'</select>'+seta(1,'Próxima O.S. no quadro')+'</div>':'';
+ const candidatasBtn=ctx.pcp?btn('＋ Planejar O.S.','nova','','fx-primary'):s.piloto&&ctx.gestao?btn('Ver candidatas','nova'):'';
+ return farol211(s,ctx)+'<div class="os211-acoes">'+ordens+candidatasBtn+'</div>';
+}
+const numeros211=new Intl.Collator('pt-BR',{numeric:true});
+const numero211=(a,b)=>numeros211.compare(String(a.numero||''),String(b.numero||''));
+function ordenar211(lista,ordem){
+ if(!ordem)return lista;
+ const [campo,direcao]=ordem.split('-'),sinal=direcao==='desc'?-1:1;
+ return lista.slice().sort((a,b)=>{
+  if(campo==='prazo'){
+   const dia=x=>/^\d{4}-\d\d-\d\d$/.test(x.prazo)?x.prazo:'';
+   const x=dia(a),y=dia(b);
+   if(!x||!y)return Number(!!y)-Number(!!x)||numero211(a,b);
+   return x.localeCompare(y)*sinal||numero211(a,b);
+  }
+  return campo==='cliente'?String(a.cliente||'').localeCompare(String(b.cliente||''),'pt-BR')*sinal||numero211(a,b):numero211(a,b)*sinal;
+ });
+}
+function ordem211(padrao){
+ return '<select aria-label="Ordenar O.S." data-ordenar211><option value="">'+padrao+'</option><option value="numero-desc">O.S. ↓ Maior número</option><option value="numero-asc">O.S. ↑ Menor número</option><option value="prazo-asc">Prazo ↑ Mais próximo</option><option value="prazo-desc">Prazo ↓ Mais distante</option><option value="cliente-asc">Cliente · A a Z</option><option value="cliente-desc">Cliente · Z a A</option></select>';
+}
+function correntes211(linhas,resumo){
+ if(!resumo)return linhas.filter(o=>o.origem!=='consulta'&&!o.encerrada);
+ const grupos=new Map();
+ for(const o of linhas){
+  const n=String(o.numero);
+  if(!grupos.has(n))grupos.set(n,[]);
+  grupos.get(n).push(o);
+ }
+ // O número identifica a linha no painel de prazos. Nunca autoriza um novo vínculo.
+ return resumo.linhas.map(({numero,prazo,faixa})=>{
+  const g=grupos.get(numero)||[];
+  const o=g.length===1&&!g[0].cancelada&&!g[0].encerrada?g[0]:
+   {numero,cliente:g.length?'Identificação a conferir':'Detalhes indisponíveis',origem:'consulta',produtos:[],busca:numero};
+  return {...o,prazo,faixa};
+ });
+}
 function barraTitulo(){
  const {ctx,s}=ui;
  let menu=ctx.posto?[['quadro','Meu posto']]:ctx.pcp||ctx.gestao?[['quadro','Quadro'],['carteira','Todas as O.S.'],['roteiro','Roteiro'],['pranchas','JPGs e aprovação'],['materiais','Suprimentos'],['visitas','Instalação'],['metricas','Indicadores'],['historico','Histórico']]:[['pranchas','Aprovações']];
@@ -682,13 +992,15 @@ function barraTitulo(){
  '<div class="fx-wrap"><div class="fx-sync" hidden>O quadro mudou. '+btn('Recarregar os dados','atualizar')+'</div>'+
  (fila.length?'<div class="fx-sync">Aguardando envio nesta sessão. '+btn('Tentar enviar','reenviar')+btn('Rever sem reenviar','desfazer-envio')+'</div>':'')+
  '<div class="fx-top fx-between fx-row"><div><small>PRODUÇÃO &nbsp; / &nbsp; '+h(ctx.funcao)+'</small><h1>'+(ctx.posto?'Meu trabalho':rota==='configuracoes'?'Configurações do sistema':rota==='acessos'?'Configurações':'Fluxo por setor')+'</h1></div>'+
- (rota==='configuracoes'?bc209('← Voltar ao trabalho','voltar'):rota==='acessos'?btn('Voltar ao quadro','nav','quadro','fx-primary'):ctx.posto?'':'<div class="fx-row">'+(s.os.length?'<select aria-label="Ordem de serviço" data-order>'+options(s.os.map(o=>({id:o.id,nome:'O.S. '+o.numero+'  ·  '+(o.cliente||'Ordem de serviço')})),osId)+'</select>':'')+(ctx.pcp?btn('＋ Planejar O.S.','nova','','fx-primary'):s.piloto&&ctx.gestao?btn('Ver candidatas','nova'):'')+'</div>')+
- '</div><nav class="fx-nav" '+(['configuracoes','acessos'].includes(rota)?'hidden':'')+'>'+menu.map(([v,l])=>btn(l,'nav',v,(v===rota||v==='central'&&noPlano208()&&!menu.some(m=>m[0]===rota))?'fx-selected':'')).join('')+'</nav><main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
+ (rota==='configuracoes'?bc209('← Voltar ao trabalho','voltar'):rota==='acessos'?btn('Voltar ao quadro','nav','quadro','fx-primary'):seletor211(s,ctx))+
+ '</div><nav class="fx-nav" '+(['configuracoes','acessos'].includes(rota)?'hidden':'')+'>'+menu.map(([v,l])=>btn(l,'nav',v,(v===rota||v==='central'&&rota==='prever-caminho'||v==='central'&&noPlano208()&&!menu.some(m=>m[0]===rota))?'fx-selected':'')).join('')+'</nav><main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
 }
 function render(){
  if(arrastando)terminarArraste();
  if(rota!=='pranchas')window.PCPPranchas?.limpar?.();
  const {s,ctx}=ui;if(!s)return;
+ const anterior211=conteudo.querySelector('.pl211');
+ const planoAnterior211=anterior211?{id:anterior211.dataset.plano211,abertas:[...anterior211.querySelectorAll('[data-manter211][open]')].map(d=>d.dataset.manter211),busca:anterior211.querySelector('[data-op-buscar211]')?.value}:null;
  conteudo.innerHTML=barraTitulo();
  const menu=conteudo.querySelector('.fx-nav'),atual=menu?.querySelector?.('.fx-selected');
  if(atual&&menu.clientWidth&&menu.scrollWidth>menu.clientWidth)menu.scrollLeft=Math.max(0,atual.offsetLeft-menu.offsetLeft-(menu.clientWidth-atual.offsetWidth)/2);
@@ -701,9 +1013,21 @@ function render(){
   const pagina={central:painelGestao208,biblioteca:biblioteca208,compras:suprir208.tela,kits:painelKits,saidas:painelSaidas208,recursos:painelRecursos208};
   const novaBiblioteca=rota==='biblioteca'&&s.produtos209;
   el.innerHTML=(ctx.gestao&&!ctx.pcp?'<p class="fx-muted">Modo de consulta da Gestão. O PCP registra o planejamento.</p>':'')+'<nav aria-label="Planejamento" class="fx-stats fx-plano208">'+abasPlano208.map(([k,l])=>btn(l,'nav',k,k===rota?'fx-primary':'')).join('')+'</nav>'+
-   (rota==='central'&&s.planoMaquinas&&o.id?'<div class="fx-row fx-between fx-plano-atalho"><b>O.S. '+h(o.numero)+' · '+h(o.cliente)+'</b>'+btn('Planejar máquinas e pintura','nav','roteiro','fx-primary')+'</div>':'')+(novaBiblioteca?'<div data-catalogo-leitura></div>':pagina[rota](s,ctx,o));
+   (rota==='central'&&s.planoMaquinas&&o.id?'<div class="fx-row fx-between fx-plano-atalho"><b>O.S. '+h(o.numero)+' · '+h(o.cliente)+'</b>'+btn(o.liberada||o.encerrada?'Ver roteiro da O.S.':'Planejar máquinas e pintura','nav','roteiro','fx-soft')+'</div>':'')+(novaBiblioteca?'<div data-catalogo-leitura></div>':pagina[rota](s,ctx,o));
   if(novaBiblioteca)catalogoVisual209(el.querySelector('[data-catalogo-leitura]'));
-  if(rota==='saidas'){el.querySelectorAll('[data-exp]').forEach(ajustarMembros208);saidaTela208.confirmadas210(el,o)}
+  if(rota==='saidas'){el.querySelectorAll('[data-exp]').forEach(ajustarMembros208);saidaTela208.confirmadas210(el,o);vistas211.carregar(el,ctx);el.querySelectorAll('[data-exp]').forEach(box=>vistas211.atualizar(box,s))}
+  if(rota==='recursos'&&s.elencoPCP211){
+   const diaFrota=el.querySelector('[data-dia211]'),campos=[...el.querySelectorAll('[data-sim211]')];
+   const simular=()=>{
+    const d=diaFrota.value,op={dia:d};for(const c of campos)op[c.dataset.sim211]=c.value;
+    el.querySelector('[data-frota211]').innerHTML=d?vistas211.quadroFrota(s,d,op):avisoVazio('Escolha o dia da frota.');
+   };
+   if(diaFrota){
+    diaFrota.onchange=simular;
+    for(const campo of campos)campo.oninput=simular;
+    el.querySelector('[data-limpar211]').onclick=()=>{for(const campo of campos)campo.value='';simular()};
+   }
+  }
   return;
  }
  if(rota==='acessos'){el.innerHTML=acessos();return}
@@ -713,24 +1037,17 @@ function render(){
  }
  if(rota==='nova'){
   el.innerHTML=nova();
-  const q=el.querySelector('[data-filtrar-mubi]');
-  if(q)q.oninput=()=>{
-   const termos=normalizar(q.value).split(/\s+/);let n=0;
-   for(const row of el.querySelectorAll('[data-pedido209]')){
-    const ok=termos.every(t=>normalizar(row.textContent).includes(t));
-    row.style.display=ok?'':'none';if(ok)n++;
-   }
-   el.querySelector('[data-contagem209]').textContent=n+' O.S.';
-  };
+  habilitarNova211(el,s);
   return
  }
  if(rota==='prever-caminho'&&ctx.gestao&&s.piloto&&s.catalogoCaminhos){
   const p=by(candidatas(s),tid);
-  el.innerHTML=barra('Prévia de planejamento',btn('Voltar ao quadro','nav','quadro'))+(p.id?previaPedido209(p):avisoVazio('Ordem indisponível. Atualize o quadro.'));
+  el.innerHTML='<div class="pl211-heading">'+barra('Prévia de planejamento',btn('Voltar ao quadro','nav','quadro'))+(p.id&&p.itens.length>1?campo('Item da O.S.','<select data-item>'+itensDoPedido209(p,p.itens)+'</select>'):'')+'</div>'+(p.id?previaPedido209(p):avisoVazio('Ordem indisponível. Atualize o quadro.'));
+  manterPlano211(planoAnterior211);
   return;
  }
  if(!ctx.posto&&!o.id&&s.piloto&&(ctx.gestao||ctx.pcp)&&!['metricas','historico'].includes(rota)){
-  el.innerHTML=painelEntrada(s,ctx);return;
+  el.innerHTML=painelTrabalho211(s,ctx)+painelEntrada(s,ctx);return;
  }
  if(!ctx.posto&&!o.id&&!['metricas','historico'].includes(rota)){el.innerHTML=painel(barra('Nenhuma ordem no seu escopo')+avisoVazio('Confira a fonte e as permissões. Sem registro validado, o quadro fica vazio.')+(ctx.pcp?btn('Planejar uma O.S.','nova','','fx-primary'):''));return}
  if(rota==='pranchas'){
@@ -741,7 +1058,8 @@ function render(){
  if(rota==='visitas')return window.PCPVisitas.render(el,ui,osId,visitaId);
  if(rota==='tarefa'){el.innerHTML=tarefa(by(s.tarefas,tid));return}
  if(ctx.posto){el.innerHTML=(s.piloto?[]:s.programacao||[]).map(v=>painel(barra(v.equipe+' · '+dataCurta(v.data),tag(v.inicio+' a '+v.fim))+'<b>'+h(v.local)+'</b><p>'+h([v.acesso,v.volumes,v.ferramentas].filter(Boolean).join(' · '))+'</p>')).join('')+barra('Serviços atribuídos',tag(s.tarefas.length+(s.tarefas.length===1?' cartão':' cartões')))+quadroPosto(s);return}
- const views={quadro,carteira:()=>quadro(ui.s.tarefas.filter(t=>!by(ui.s.os,t.osId).encerrada),null),roteiro,materiais,metricas,historico};el.innerHTML=(views[rota]||quadro)(ts,o);
+ const views={quadro,carteira:()=>quadro(ui.s.tarefas.filter(t=>!by(ui.s.os,t.osId).encerrada),null),roteiro,materiais,metricas,historico};el.innerHTML=(rota==='quadro'&&!filaSetor?painelTrabalho211(s,ctx):'')+(views[rota]||quadro)(ts,o);
+ manterPlano211(planoAnterior211);
 }
 // No posto, o gesto e o botão usam exatamente a mesma ação da ficha.
 // O servidor conhece as dependências. O nome da coluna nunca troca o roteiro.
@@ -788,15 +1106,67 @@ function rotuloProduzir(s,t){
  return [nome?(t.maquinaPlanejadaId?'Planejada · ':'Máquina · ')+nome:'',t.tipoLetra,
   tinta?'Tinta · '+tinta.tipo+' · '+tinta.cor:t.setorId==='pintura'&&!t.conferencia?'Tinta a definir':''].filter(Boolean).join(' · ');
 }
+// Atalho de consulta do cartão. O servidor já filtra os JPGs e revalida cada imagem.
+// Um destino diferente é apenas referência para o PCP e a Gestão.
+function layouts211(s,ctx,t){
+ if(!ctx?.id||!t?.id||!t.itemId||!t.osId||!by(s.os,t.osId).id)return [];
+ return (s.pranchas||[]).filter(p=>p.osId===t.osId&&p.itemId===t.itemId&&p.grupo===t.grupo&&
+  (!s.piloto||p.grupo==='Produção')&&p.tarefas?.includes(t.id)&&
+  (!ctx.posto||p.aprovadas?.includes(t.id)&&p.selos?.[t.id]?.referencia));
+}
+function referencias211(s,ctx,t){
+ if(!ctx?.id||ctx.posto||!(ctx.pcp||ctx.gestao)||!t?.itemId)return [];
+ return s.tarefas.filter(a=>a.id!==t.id&&a.osId===t.osId&&a.itemId===t.itemId&&a.estado!=='cancelada'&&layouts211(s,ctx,a).length);
+}
+function botaoLayout211(t,imagens=layouts211(ui.s,ui.ctx,t)){
+ const n=imagens.length,ok=n&&imagens.every(p=>p.aprovadas?.includes(t.id)&&p.selos?.[t.id]?.referencia);
+ return '<button type="button" class="fx-btn fx-layout211" data-fx="layout211" data-key="'+h(t.id)+'" aria-haspopup="dialog" aria-label="Ver layout de '+h(t.nome)+' · Item '+h(t.itemId)+'">'+
+  '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m4 18 4-4 3 3 5-6 5 5"/></svg>Ver layout'+
+  '<span class="'+(ok?'fx-mint':'')+'">'+(n?n+' JPG':'Sem JPG')+'</span></button>';
+}
+function verLayout211(id,origem=''){
+ const {s,ctx}=ui,t=by(s.tarefas,id),ref=by(s.tarefas,origem);
+ if(!t.id||!ctx?.id)return aviso('Atualize o quadro para consultar este cartão.');
+ if(origem&&!referencias211(s,ctx,ref).some(a=>a.id===t.id))return aviso('Referência indisponível para este item.');
+ const imagens=layouts211(s,ctx,t);
+ if(!imagens.length){
+  const outros=referencias211(s,ctx,t);
+  const texto=ctx.posto?'Nenhum JPG aprovado disponível para este posto. Consulte o PCP.':
+   outros.length?'Sem JPG nesta etapa. Consulte o mesmo item em outro setor. A aprovação vale somente para o destino indicado.':
+   'Nenhum JPG disponível para esta etapa.'+(ctx.pcp?' Confira o item e os destinos em JPGs e aprovação.':'');
+  return modal('<section class="fx-sem-layout211"><small>O.S. '+h(by(s.os,t.osId).numero)+' · Item '+h(t.itemId)+'</small><h2>Layout · '+h(t.nome)+'</h2><p>'+texto+'</p>'+
+   outros.map(a=>'<button type="button" class="fx-btn" data-fx="referencia211" data-key="'+h(a.id)+'" data-origem="'+h(t.id)+'">'+h(localDoCartao(s,a.setorId))+' · '+h(a.nome)+'</button>').join('')+'</section>');
+ }
+ if(!navigator.onLine)return aviso('Conecte-se para consultar a revisão vigente.');
+ if(!window.PCPPranchas?.abrir)return aviso('Atualize a página para abrir o visor de layouts.');
+ // Reaproveita o visor com zoom, carimbo, navegação e retorno ao botão de origem.
+ // A consulta da revisão não deve substituir a carteira por baixo do quadro.
+ const gen=geracao;
+ const visor={...ui,s:{...s,pranchas:imagens},verificar:async(pid,destino,selo)=>{
+  const r=await request({op:'ler'});
+  if(gen!==geracao||r.ctx.id!==ctx.id||r.s.empresa!==s.empresa||destino!==t.id)throw Error('Sessão alterada.');
+  const atual=by(r.s.tarefas,t.id);
+  const p=by(layouts211(r.s,r.ctx,atual),pid);
+  if(!p.aprovadas?.includes(t.id)||p.selos?.[t.id]?.referencia!==selo)throw Error('A aprovação mudou. Atualize o cartão.');
+  return p;
+ }};
+ window.PCPPranchas.abrir(visor,imagens[0],t.id);
+ const dlg=document.querySelector('dialog.fx-jpg.jp-view[open]');
+ if(dlg){
+  const titulo=document.createElement('small');
+  titulo.textContent=(origem?'Referência de outro destino · ':'')+'O.S. '+by(s.os,t.osId).numero+' · '+localDoCartao(s,t.setorId)+' · '+t.nome;
+  dlg.prepend(titulo);
+ }
+}
 function cartao(t,posto=false){
  const {s}=ui,lim=s.limites?.[t.setorId],stale=lim&&t.tempo.espera>lim*3600000;
- const imagens=s.pranchas.filter(p=>p.tarefas.includes(t.id));
+ const imagens=layouts211(s,ui.ctx,t);
  const mover=!posto&&['quadro','carteira'].includes(rota)&&movel(t);
  const temMaquina=mover&&!t.conferencia&&(!!maquinaFila(t)||maquinasDoSetor(s,t.setorId).length>0);
  const emMaquina=temMaquina&&filaSetor===t.setorId;
  const avanca=posto&&podeAvancar(t);
  const acoes=avanca?'<div class="fx-move">'+btn(rotuloConclusao(t),'finalizar',t.id,'fx-success fx-avancar')+btn('Retrabalho','retrabalho',t.id,'fx-danger')+'</div>':mover?'<div class="fx-move">'+(emMaquina?btn(t.id===marcado?'Selecionado':'Selecionar','selecionar',t.id,'fx-link'):'')+(temMaquina?botaoMaquina(t):'')+btn('Reprogramar','mover',t.id,'fx-link')+'</div>':'';
- const corpo209=(mover||avanca?'<div data-cartao="'+h(t.id)+'" class="fx-unidade '+(emMaquina&&t.id===marcado?'fx-marcado':'')+'">':'')+'<button class="fx-card '+(t.prioridade?'urgente':'')+'" data-fx="tarefa" data-key="'+h(t.id)+'" '+(mover||avanca?'draggable="true"':'')+'>'+
+ const corpo209='<div data-cartao="'+h(t.id)+'" class="fx-unidade '+(emMaquina&&t.id===marcado?'fx-marcado':'')+'">'+'<button class="fx-card '+(t.prioridade?'urgente':'')+'" data-fx="tarefa" data-key="'+h(t.id)+'" '+(mover||avanca?'draggable="true"':'')+'>'+
  '<div class="fx-between fx-row"><small>'+h(posto||rota==='carteira'||rota==='setores'||emMaquina?'O.S. '+by(s.os,t.osId).numero+' • '+t.itemId:'ITEM '+t.itemId)+' '+(t.prioridade?' • PRIORIDADE':'')+'</small>'+tag(estados[t.estado],estadosCor[t.estado])+'</div>'+
  (!posto?dadosCartao208(s,t)+resumo210(s,t):'')+
  (t.componente&&t.componente!==localDoCartao(s,t.setorId)?'<small>'+h(t.componente)+'</small>':'')+'<strong>'+h(t.nome)+'</strong><div>'+h(t.qtd)+' un. '+h(t.lote||'')+'</div>'+
@@ -806,7 +1176,7 @@ function cartao(t,posto=false){
  (t.motivo?'<p class="fx-reason">'+h(t.motivo)+'</p>':'')+
  (avanca?'<div class="fx-aprovacao">→ '+h(proxima(t))+'</div>':'')+
  '<div class="fx-row fx-between fx-clock">'+(t.tempo.inicio!=null?'<span>No setor há '+tempo(t.tempo.setor)+'</span>':'<span>Sem entrada</span>')+
- (t.tempo.espera||t.estado==='espera'?tag('Espera há '+tempo(t.tempo.espera),stale?'red':'gold'):'<span>'+imagens.length+' JPG</span>')+'</div></button>'+(mover||avanca?acoes+'</div>':'');
+ (t.tempo.espera||t.estado==='espera'?tag('Espera há '+tempo(t.tempo.espera),stale?'red':'gold'):(t.modelo209?'<span>'+imagens.length+' JPG</span>':''))+'</div></button>'+botaoLayout211(t,imagens)+acoes+'</div>';
  return t.modelo209||t.estado209?aplicarModelo209(corpo209,t,t.modelo209,t.estado209):corpo209;
 }
 function quadro(ts,o){
@@ -821,7 +1191,7 @@ function quadro(ts,o){
     .sort((a,b)=>(by(s.estados209,a[2]).ordem||0)-(by(s.estados209,b[2]).ordem||0));
  }
  const arr=ts.filter(t=>t.estado!=='cancelada'&&(!filtro||t.estado===filtro)&&(!filaSetor||alvo210(t)===filaSetor)).sort((a,b)=>Number(!!b.prioridade)-Number(!!a.prioridade)||(b.tempo.setor-a.tempo.setor));
- const setores=areas210(s).filter(g=>arr.some(t=>alvo210(t)===g.id)||(!filtro&&s.piloto&&
+ const setores=colunas211(s,areas210(s)).filter(g=>arr.some(t=>alvo210(t)===g.id)||(!filtro&&s.piloto&&(!g.oculta211||filaSetor===g.id)&&
   (filaSetor?filaSetor===g.id:s.oficina210||s.ordem209||colunasFixas.includes(g.id)||by(s.setores,g.id).id)));
  if(s.piloto||o?.caminhos?.length){
   const ordem=[...new Set([...ts.filter(t=>t.estado!=='cancelada').map(t=>alvo210(t)),...colunasFixas])];
@@ -833,7 +1203,7 @@ function quadro(ts,o){
  const trilhos=setores.map(g=>{
   const tt=arr.filter(t=>alvo210(t)===g.id);
   return '<section class="fx-col" '+(g.planejamento?'data-planejamento':'data-destino')+'="'+h(g.id)+'"><div class="fx-lane fx-between fx-row">'+
-   btn(g.nome,'setor',g.id,'fx-link')+tag(tt.length)+'</div>'+gaveta210(s,g)+(s.piloto&&!by(s.setores,g.id).id?'<small class="fx-mlabel">Somente planejamento</small>':'')+tt.map(t=>cartao(t)).join('')+(!tt.length?avisoVazio('Fila vazia'):'')+'</section>';
+   btn(g.nome,'setor',g.id,'fx-link')+tag(tt.length)+'</div>'+(g.original211&&g.nome!==g.original211?'<small class="fx-mlabel">'+h(g.original211)+'</small>':'')+gaveta210(s,g)+(s.piloto&&!by(s.setores,g.id).id?'<small class="fx-mlabel">Somente planejamento</small>':'')+tt.map(t=>cartao(t)).join('')+(!tt.length?avisoVazio('Fila vazia'):'')+'</section>';
  }).join('');
  const visaoCaminho=o?.caminhos?.length?'<div class="fx-aprovacao">'+o.caminhos.map(c=>{
   const etapas=ts.filter(t=>t.itemId===c.itemId&&t.estado!=='cancelada');
@@ -853,8 +1223,8 @@ function quadro(ts,o){
  return '<div class="fx-hero">'+cabecalho+'<div class="fx-progress"><strong>'+qtd+' / '+total+'</strong> etapas concluídas<progress value="'+qtd+'" max="'+(total||1)+'"></progress></div></div>'+visaoCaminho+
  '<div class="fx-stats">'+pares.map(([a,b,k])=>btn(a+'  ·  '+b,'filtro',k,filtro===k?'fx-selected':'')).join('')+'</div>'+
  barra(filaSetor?localDoCartao(s,filaSetor):o?'Roteiro da O.S.':'Filas de produção',seletorSetor(s)) +
- '<p class="fx-muted">Abra um setor para ver sua fila. O PCP reprograma os cartões e o posto responsável aprova a etapa.</p>'+
- (s.oficina210&&!filaSetor?'<div class="v210-jump" aria-label="Ir ao setor">'+setores.map(k=>btn(k.nome,'pular210',k.id,'fx-soft')).join('')+'</div>':'')+(trilhos?'<div class="fx-trilhos">'+trilhos+'</div>':avisoVazio('Nenhuma tarefa nesta seleção.'))+(!total&&o&&ui.ctx.pcp?btn('Montar roteiro','nav','roteiro','fx-primary'):'');
+ '<details class="pt211-ajuda"><summary>Como usar o quadro</summary><p>Abra um setor para ver sua fila. O PCP reprograma os cartões e o posto responsável aprova a etapa.</p></details>'+
+ (s.oficina210&&!filaSetor?'<div class="v210-jump" aria-label="Ir ao setor">'+setores.filter(k=>arr.some(t=>alvo210(t)===k.id)).map(k=>btn(k.nome,'pular210',k.id,'fx-soft')).join('')+'</div>':'')+(trilhos?'<div class="fx-trilhos">'+trilhos+'</div>':avisoVazio('Nenhuma tarefa nesta seleção.'))+(!total&&o&&ui.ctx.pcp?btn('Montar roteiro','nav','roteiro','fx-primary'):'');
 }
 
 function tarefa(t){
@@ -883,6 +1253,7 @@ function tarefa(t){
  (t.motivo?'<p class="fx-note">'+h(t.motivo)+(t.responsavel?' · '+h(t.responsavel):'')+'</p>':'')+
  '<p>Destino · '+h(t.destino.join(' / ')||'Conferência de encerramento')+'</p>'+
  '<div class="fx-row">'+(s.piloto?['Produção']:['Produção','Instalação']).map(g=>g===t.grupo?(consulta?tag(g+' • '+s.pranchas.filter(p=>p.tarefas.includes(t.id)).length+' JPG'):btn(g+' • '+s.pranchas.filter(p=>p.tarefas.includes(t.id)).length+' JPG','jpg',t.id,'fx-soft'))+tag(t.estadoPrancha,t.estadoPrancha==='Aprovado'?'mint':'gold'):tag(g+' • Não se aplica')).join('')+'</div>'+
+ (consulta?'':botaoLayout211(t))+
  (pode&&!final?'<div class="fx-two">'+[rotuloConclusao(t),'Retrabalho'].map((a,j)=>'<button class="fx-btn '+(j?'fx-danger':'fx-success')+'" data-fx="'+(j?'retrabalho':'finalizar')+'" data-key="'+h(t.id)+'" '+(livre?'':'disabled')+'>'+a+'</button>').join('')+'</div>':'');
  if(consulta)return painel(info+tag('Só consulta'));
  if(ctx.posto)return painel(info);
@@ -909,7 +1280,7 @@ function tarefa(t){
 }
 // A consulta completa fica apenas em memória durante a sessão pessoal.
 // Os cartões e as ações continuam dependendo do vínculo por ID na carteira validada.
-const leituras210=new WeakMap();
+const leituras210=new WeakMap(),ativas211=new WeakMap();
 function reunir210(s,espelho){
  const linhas=[],indice=new Map(),usados=new Set();
  const adicionar=(o,origem)=>{
@@ -933,51 +1304,116 @@ function reunir210(s,espelho){
  }
  const pos={quadro:0,planejar:1,consulta:2};
  for(const o of linhas)o.busca=normalizar([o.numero,o.cliente,o.tipo,...o.produtos].join(' '));
- return linhas.sort((a,b)=>pos[a.origem]-pos[b.origem]||String(b.data||'').localeCompare(a.data||'')||String(b.numero).localeCompare(String(a.numero),'pt-BR',{numeric:true}));
+ return linhas.sort((a,b)=>pos[a.origem]-pos[b.origem]||String(b.data||'').localeCompare(a.data||'')||numero211(b,a));
 }
 function consultar210(el,s,ctx){
  if(!s.oficina210||!s.piloto||ctx.posto||!(ctx.gestao||ctx.pcp))return;
  const cab=el.querySelector('[data-carteira210]');if(!cab)return;
- cab.innerHTML='<div class="v210-busca"><h2>Todas as O.S.</h2><input data-busca210 aria-label="Buscar O.S., cliente ou produto" type="search" placeholder="O.S., cliente ou produto"><select aria-label="Filtrar carteira" data-est210><option value="">Todas</option><option value="quadro">No quadro</option><option value="planejar">A planejar</option><option value="consulta">Só consulta</option></select></div><div data-aviso210 aria-live="polite"></div><div data-result210></div>';
- const busca=cab.querySelector('[data-busca210]'),f=cab.querySelector('[data-est210]'),av=cab.querySelector('[data-aviso210]'),dest=cab.querySelector('[data-result210]');
+ const resumo=contar211(s,ctx.agora);
+ const escopos=[['',resumo?'Todas no Mubi':'Visíveis no PCP'],...(resumo?.prazosEm?[['hoje','Para hoje'],['atrasadas','Atrasadas'],['depois','Próximos dias'],['sem','Sem prazo']]:[]),['quadro','No quadro'],['planejar','A planejar'],['consulta','Só consulta'],['arquivo','Pesquisar histórico']];
+ cab.innerHTML='<div class="v210-busca"><h2>Carteira de O.S.</h2><input data-busca210 aria-label="Buscar O.S., cliente ou produto" type="search" placeholder="O.S., cliente ou produto"><select aria-label="Filtrar carteira" data-est210>'+options(escopos.map(([id,nome])=>({id,nome})),recorte211)+'</select>'+ordem211('Ordem da carteira')+'</div><div data-aviso210 aria-live="polite"></div><div data-result210></div>';
+ recorte211='';
+ const busca=cab.querySelector('[data-busca210]'),f=cab.querySelector('[data-est210]'),av=cab.querySelector('[data-aviso210]'),dest=cab.querySelector('[data-result210]'),ordem=cab.querySelector('[data-ordenar211]');
  let linhas=reunir210(s,[]),pagina=0,pronta=false;
  function desenhar(){
   const termos=normalizar(busca.value).split(/\s+/).filter(Boolean);
-  const filtradas=linhas.filter(o=>(!f.value||o.origem===f.value)&&termos.every(t=>o.busca.includes(t)));
+  const atuais=correntes211(linhas,resumo);
+  const escopo=k=>k==='arquivo'?linhas:k==='planejar'||k==='quadro'?linhas.filter(o=>o.origem===k&&!o.encerrada):k==='consulta'?atuais.filter(o=>o.origem===k):k?atuais.filter(o=>o.faixa===k):atuais;
+  const filtradas=ordenar211(escopo(f.value).filter(o=>termos.every(t=>o.busca.includes(t))),ordem.value);
   const inicio=pagina*25,lista=filtradas.slice(inicio,inicio+25);
   const etiqueta={quadro:'No quadro',planejar:'A planejar',consulta:'Só consulta'};
-  for(const op of f.options)op.textContent=(etiqueta[op.value]||'Todas')+' · '+(op.value?linhas.filter(o=>o.origem===op.value).length:linhas.length);
+  for(const [i,[k,nome]] of escopos.entries())f.options[i].textContent=nome+(k==='arquivo'||!pronta&&k==='consulta'?'':' · '+escopo(k).length);
+  if(pronta)av.textContent=f.value==='arquivo'?'Histórico completo, incluindo encerradas e canceladas. Datas de cadastro e prazos são distintos.':
+   f.value==='quadro'||f.value==='planejar'?'Recorte do PCP · '+data(s.fontes.em):
+   !resumo?'Somente as ordens do PCP estão disponíveis. Atualize para consultar o total do Mubi.':
+   'Mubi · '+data(resumo.em)+(resumo.prazosEm?' · Prazos de '+data(resumo.prazosEm)+(resumo.sem?' · '+resumo.sem+' sem prazo':''):' · Aguardando sincronização dos prazos')+' · Hoje e atrasadas já fazem parte do total.';
   const html=lista.map(o=>{
    const estado=o.encerrada?'Encerrada':o.cancelada?'Cancelada ou a conferir':o.bloqueada?'Origem em revisão':etiqueta[o.origem];
    const acao=o.origem==='quadro'?btn('Ver quadro','central.os',o.id,'fx-soft'):o.origem==='planejar'&&!o.bloqueada?(ctx.pcp?btn('Planejar','os.abrir',o.id,'fx-primary'):btn('Ver caminhos','prever-caminho',o.id,'fx-soft')):'';
-   return '<article><div><b>O.S. '+h(o.numero||'sem número')+' · '+h(o.cliente||'Sem cliente informado')+'</b><small>'+h([o.tipo,o.data&&dataCurta(o.data),...o.produtos].filter(Boolean).join(' · '))+'</small></div><div class="fx-row">'+tag(estado,o.bloqueada?'gold':o.origem==='quadro'?'mint':o.origem==='planejar'?'blue':'gray')+acao+'</div></article>';
+   const prazo=o.prazo?tag('Prazo '+dataCurta(o.prazo),o.faixa==='atrasadas'?'red':o.faixa==='hoje'?'gold':'gray'):'';
+   return '<article><div><b>O.S. '+h(o.numero||'sem número')+' · '+h(o.cliente||'Sem cliente informado')+'</b><small>'+h([o.tipo,o.data&&'Cadastro '+dataCurta(o.data),...o.produtos].filter(Boolean).join(' · '))+'</small></div><div class="fx-row">'+prazo+tag(estado,o.bloqueada?'gold':o.origem==='quadro'?'mint':o.origem==='planejar'?'blue':'gray')+acao+'</div></article>';
   }).join('');
   const anterior=pagina?'<button type="button" class="fx-btn fx-soft" data-pag210="-1">Anterior</button>':'';
   const depois=inicio+25<filtradas.length?'<button type="button" class="fx-btn fx-soft" data-pag210="1">Próxima</button>':'';
-  dest.innerHTML='<div class="v210-os-lista" role="region" tabindex="0" aria-label="Resultados da carteira">'+(html||avisoVazio(pronta?'Nenhuma O.S. neste filtro.':'Nenhuma O.S. encontrada na parte já carregada.'))+'</div><div class="fx-row fx-between v210-pag"><small>'+(lista.length?(inicio+1)+' a '+(inicio+lista.length)+' de ':'')+filtradas.length+' O.S. · '+(pronta?'Mubi e PCP':'Lista parcial')+'</small><div class="fx-row">'+anterior+depois+'</div></div>';
+  dest.innerHTML='<div class="v210-os-lista" role="region" tabindex="0" aria-label="Resultados da carteira">'+(html||avisoVazio(pronta?'Nenhuma O.S. neste filtro.':'Nenhuma O.S. encontrada na parte já carregada.'))+'</div><div class="fx-row fx-between v210-pag"><small>'+(lista.length?(inicio+1)+' a '+(inicio+lista.length)+' de ':'')+filtradas.length+' O.S. · '+(pronta?(f.value==='arquivo'?'Histórico':resumo?'Carteira':'PCP'):'Carregando detalhes')+'</small><div class="fx-row">'+anterior+depois+'</div></div>';
  }
- busca.oninput=f.onchange=()=>{pagina=0;desenhar()};
+ busca.oninput=ordem.onchange=()=>{pagina=0;desenhar()};
  dest.onclick=ev=>{const b=ev.target.closest('[data-pag210]');if(b){pagina+=Number(b.dataset.pag210);desenhar()}};
  const atual=()=>ui.s===s&&ui.ctx===ctx&&rota==='carteira'&&cab.isConnected;
- async function lerTudo(){
-  av.textContent='Consultando a carteira completa da Impresilk no Mubi…';desenhar();
+ let sequencia=0;
+ async function carregarLista211(){
+  const seq=++sequencia,arquivo=f.value==='arquivo',cache=arquivo?leituras210:ativas211;
+  const filtro=arquivo?{}:{numeros211:resumo?.linhas.map(o=>o.numero)||[]};
+  pronta=false;pagina=0;linhas=reunir210(s,[]);
+  av.textContent=arquivo?'Consultando o histórico…':'Carregando os detalhes das ordens…';desenhar();
   try{
-   if(!leituras210.has(s))leituras210.set(s,request({op:'carteira210',versao:s.versao,em:s.fontes.em}));
-   const r=await leituras210.get(s);if(!atual())return;
-   if(!Array.isArray(r.ordens)||r.versao!==s.versao||r.em!==s.fontes.em)throw Error('Atualize o quadro para carregar a carteira.');
-   linhas=reunir210(s,r.ordens);pronta=true;pagina=0;
-   av.textContent='Impresilk · '+data(r.em)+' · As ordens fora dos critérios de planejamento ficam só para consulta. A lista inclui o histórico.';desenhar();
+   if(!cache.has(s))cache.set(s,request({op:'carteira210',versao:s.versao,em:s.fontes.em,...filtro}).then(r=>{
+    if(!Array.isArray(r.ordens)||r.versao!==s.versao||r.em!==s.fontes.em)throw Error('Atualize o quadro para carregar a carteira.');
+    return reunir210(s,r.ordens);
+   }).catch(e=>{cache.delete(s);throw e}));
+   const carga=await cache.get(s);if(!atual()||seq!==sequencia)return;
+   linhas=carga;pronta=true;pagina=0;desenhar();
   }catch(e){
-   leituras210.delete(s);if(!atual())return;
-   av.textContent='Lista parcial. '+e.message+' ';const b=document.createElement('button');b.className='fx-btn fx-soft';b.textContent='Tentar novamente';b.type='button';b.onclick=lerTudo;av.appendChild(b);
+   if(!atual()||seq!==sequencia)return;
+   av.textContent='Lista parcial. '+e.message+' ';
+   const b=document.createElement('button');b.className='fx-btn fx-soft';b.textContent='Tentar novamente';b.type='button';b.onclick=carregarLista211;av.appendChild(b);
   }
  }
- lerTudo();
+ f.onchange=carregarLista211;
+ carregarLista211();
+}
+function cartaoDisponivel211(p,ctx,piloto,comProdutos){
+ const acao=ctx.pcp?(p.bloqueada?tag('Origem em revisão','gold'):btn('Iniciar planejamento','os.abrir',p.id,'fx-primary')):
+  comProdutos&&ctx.gestao?btn('Ver caminhos','prever-caminho',p.id,'fx-soft'):'';
+ const itens=piloto?p.itens||[]:[];
+ return '<article data-pedido209 class="os211-card" tabindex="-1"><header><div><strong>O.S. '+h(p.numero)+'</strong><h3>'+h(p.cliente||'Cliente a confirmar')+'</h3></div>'+
+  (piloto?'<div class="os211-meta"><span>'+itens.length+(itens.length===1?' item':' itens')+'</span><b>Prazo '+h(dataCurta(p.prazo))+'</b></div>':'')+acao+'</header>'+
+  (itens.length?'<div class="os211-itens">'+itens.map(i=>produto208(p,i,true)).join('')+'</div>':'')+'</article>';
 }
 function nova(){
- const s=ui.s;return painel(barra('Ordens disponíveis',btn('Cancelar','nav','quadro'))+(s.piloto?'<p>Ordens em produção com origem e quantidades conferidas. Produtos e modelos aparecem por item. Se faltar uma O.S., verifique se já está no quadro, a quantidade, a identificação do item e se o PCP e o Mubi estão atualizados. O Mubi permanece intacto.</p><small>Carteira de '+data(s.fontes?.em)+'</small>':'<p>Somente ordens com empresa e origem vinculadas podem entrar. Nenhuma alteração é enviada ao Mubi.</p>')+
- (s.produtos209?'<div class="fx-row">'+campo('Localizar O.S.', '<input type="search" data-filtrar-mubi placeholder="O.S., cliente, produto ou modelo">')+'<b data-contagem209 aria-live="polite">'+candidatas(s).length+' O.S.</b></div>':'')+
- (s.pedidos.filter(p=>(!s.piloto||(!p.bloqueada&&(s.produtos209?p.itens?.length>0:p.itens?.length===1)))&&!s.os.some(o=>o.origemId===p.origemId)).map(p=>'<div class="fx-list fx-row fx-between" data-pedido209><b>O.S. '+h(p.numero)+' · '+h(p.cliente)+'</b>'+(s.piloto?p.itens.map(i=>produto208(p,i,true)).join('')+'<small>Prazo '+h(dataCurta(p.prazo))+'</small>':'')+(!ui.ctx.pcp?(s.produtos209&&ui.ctx.gestao?btn('Ver caminhos','prever-caminho',p.id,'fx-soft'):''):p.bloqueada?tag('Origem em revisão','gold'):btn('Iniciar planejamento','os.abrir',p.id))+'</div>').join('')||avisoVazio('Nenhuma nova ordem vinculada.')));
+ const {s,ctx}=ui;
+ const lista=s.piloto?candidatas(s):s.pedidos.filter(p=>!s.os.some(o=>o.origemId===p.origemId));
+ return '<section class="os211-disponiveis"><div class="os211-titulo"><div><h2>Ordens disponíveis</h2><p>Para planejar · '+(s.piloto?'PCP e Mubi · '+data(s.fontes?.em):'Pedidos com origem vinculada')+'</p></div>'+
+  btn('Voltar ao quadro','nav','quadro')+'</div>'+
+  '<div class="os211-filtros"><input aria-label="Localizar O.S." type="search" data-filtrar-mubi placeholder="Buscar O.S., cliente, produto ou modelo">'+ordem211('Ordem da carteira')+
+  '<div class="os211-trajeto"><b data-contagem209 aria-live="polite">'+lista.length+' O.S.</b><button type="button" data-salto211="-1" aria-label="Subir uma O.S." title="Subir uma O.S.">↑</button><button type="button" data-salto211="1" aria-label="Descer uma O.S." title="Descer uma O.S.">↓</button></div></div>'+
+  '<div data-lista211>'+lista.map(o=>cartaoDisponivel211(o,ctx,s.piloto,s.produtos209)).join('')+'</div>'+
+  '<p data-vazio211 '+(lista.length?'hidden':'')+'>'+(lista.length?'Nenhuma ordem corresponde à busca.':'Nenhuma nova ordem vinculada.')+'</p>'+
+  '<details><summary>Quais ordens aparecem aqui?</summary><p>O PCP apresenta para planejamento as O.S. com origem e itens conferidos, fora do quadro. Consulte a carteira do Mubi em Todas as O.S. Escolher a ordem da lista mantém as filas de produção intactas.</p></details></section>';
+}
+function habilitarNova211(el,s){
+ const q=el.querySelector('[data-filtrar-mubi]'),ordem=el.querySelector('[data-ordenar211]'),dest=el.querySelector('[data-lista211]');
+ if(!q||!ordem||!dest)return;
+ const base=s.piloto?candidatas(s):s.pedidos.filter(p=>!s.os.some(o=>o.origemId===p.origemId));
+ const itens=Array.from(dest.children,(card,i)=>({numero:base[i].numero,cliente:base[i].cliente,prazo:base[i].prazo,card,busca:normalizar(card.innerText||card.textContent)}));
+ const barra=el.querySelector('.os211-filtros'),contagem=el.querySelector('[data-contagem209]');
+ let visiveis=itens;
+ const botoes=[...el.querySelectorAll('[data-salto211]')];
+ const pintar=()=>{
+  const termos=normalizar(q.value).split(/\s+/).filter(Boolean);
+  visiveis=ordenar211(itens.filter(o=>termos.every(t=>o.busca.includes(t))),ordem.value);
+  dest.replaceChildren(...visiveis.map(o=>o.card));
+  el.querySelector('[data-vazio211]').hidden=visiveis.length>0;
+  contagem.textContent=visiveis.length+(visiveis.length===itens.length?'':' de '+itens.length)+' O.S.';
+  for(const b of botoes)b.disabled=!visiveis.length;
+  raiz.scrollTop=0;
+ };
+ q.oninput=ordem.onchange=pintar;
+ for(const b of botoes){
+  b.disabled=!itens.length;
+  b.onclick=()=>{
+   const limite=barra.getBoundingClientRect().height+raiz.getBoundingClientRect().top+10;
+   let i=visiveis.findIndex(o=>o.card.getBoundingClientRect().bottom>limite+2);
+   if(i<0)i=visiveis.length-1;
+   if(b.dataset.salto211==='1')i++;else if(visiveis[i]?.card.getBoundingClientRect().top>=limite-4)i--;
+   const o=visiveis[Math.max(0,Math.min(i,visiveis.length-1))];
+   if(o){
+    dest.querySelector('[data-atual211]')?.removeAttribute('data-atual211');
+    o.card.setAttribute('data-atual211','');
+    raiz.scrollTop+=o.card.getBoundingClientRect().top-limite;
+   }
+  };
+ }
 }
 // O PCP escolhe as operações e a saída. Os nomes, quantidades, dependências e
 // conferências salvos vêm do servidor. O modelo sugerido não libera produção.
@@ -1075,6 +1511,45 @@ function modelosSalvos209(o,item){
     (ctx.pcp&&rota==='roteiro'&&!o.bloqueada?btn('Usar processo','usar-modelo209',m.id).replace('data-fx=', 'data-item="'+h(item.id)+'" data-os="'+h(o.id)+'" data-fx='):'')+'</div>';
   }).join('')+'</details>';
 }
+function topoItem211(o,item,perfil){
+ const x=item.contexto||{},titulo=x.produto||item.nome||o.categoria||'Produto a conferir';
+ const modelo=[x.modelo,x.servico].filter(Boolean).join(' · ');
+ const origem=x.produto&&item.nome&&x.produto!==item.nome;
+ return '<header class="pl211-ficha"><div><div class="pl211-id"><b>O.S. '+h(o.numero)+'</b> '+h(o.cliente)+'</div>'+
+  '<h2>'+h(titulo)+' <span>× '+h(item.qtd)+'</span></h2>'+(modelo?'<p>'+h(modelo)+'</p>':'')+
+  (origem?'<details data-manter211="descricao"><summary>Descrição da ficha</summary>'+h(item.nome)+'</details>':'')+'</div>'+
+  '<div class="pl211-dados"><div role="group" aria-label="Medidas · '+h(perfil.medicao?'A confirmar':x.medidas)+'"><small>Medidas</small><b>'+h(perfil.medicao?'A confirmar':x.medidas)+'</b></div>'+
+  '<div><small>Origem</small><b>'+h(perfil.destino)+'</b>'+(perfil.externo&&x.temEquipe!=null?'<small>'+h(x.temEquipe?'Equipe na origem':'Sem equipe na origem')+'</small>':'')+'</div>'+
+  '<div><small>'+(perfil.agendado?'Agenda do PCP':'Prazo da O.S.')+'</small><b>'+h(perfil.agendado||dataCurta(o.prazo))+'</b>'+(x.data&&x.data<dia()?'<small>Data passada, confira o atendimento</small>':'')+'</div></div></header>';
+}
+function montarOpcoes211(montar,modelo,atalhos,frentes,s,o,item){
+ const escolha=modelo.id?'<p class="fx-muted">As frentes se encontram na montagem. Use Limpar para criar uma sequência livre.</p>':
+  '<details data-manter211="operacoes" class="pl211-add"><summary>Adicionar etapa</summary>'+
+  '<input type="search" data-op-buscar211 aria-label="Buscar setor ou operação" placeholder="Buscar setor ou operação"><div class="fx-row fx-setores-add">'+montar+'</div><p hidden data-nada211>Nenhuma operação encontrada.</p></details>';
+ return '<div class="pl211-ferramentas">'+escolha+
+  '<details data-manter211="sequencias"><summary>Trocar sequência</summary><div class="pl211-alternativas">'+
+  '<b>Caminhos de produção</b><div class="fx-row">'+atalhos+'</div>'+selecao210(s)+
+  (frentes?'<b>Frentes em paralelo</b><div class="fx-row">'+frentes+'</div>':'')+modelosSalvos209(o,item)+'</div></details></div>';
+}
+function manterPlano211(salvo){
+ const caixa=conteudo.querySelector('.pl211');
+ if(!caixa)return;
+ if(salvo?.id===caixa.dataset.plano211){
+  for(const d of caixa.querySelectorAll('[data-manter211]'))d.open=salvo.abertas.includes(d.dataset.manter211);
+  const busca=caixa.querySelector('[data-op-buscar211]');
+  if(busca&&salvo.busca){busca.value=salvo.busca;filtrarOp211(busca)}
+ }
+}
+function filtrarOp211(campo){
+ const txt=normalizar(campo.value),pai=campo.closest('.pl211-add');
+ const grupos=pai.querySelectorAll('.v210-ops');
+ for(const b of pai.querySelectorAll('[data-fx="passo-add"]')){
+  const setor=b.closest('.v210-ops')?.querySelector('b')?.textContent||'';
+  b.hidden=!normalizar(setor+' '+b.textContent).includes(txt);
+ }
+ for(const g of grupos)g.hidden=!g.querySelector('button:not([hidden])');
+ pai.querySelector('[data-nada211]').hidden=!!pai.querySelector('button:not([hidden])');
+}
 function planejarCaminho(o,item){
  const {s,ctx}=ui,{operacoes,saidas,paralelos=[]}=s.catalogoCaminhos;
  const perfil=orientacao208(o,item);
@@ -1094,31 +1569,41 @@ function planejarCaminho(o,item){
   return '<div class="fx-passo">'+tag(i+1,'blue')+'<b>'+(modelo.componentes[i]!==op(k).nome?h(modelo.componentes[i])+' · ':'')+h(op(k).nome)+
    '<br><small class="fx-muted">'+(anteriores?'Após '+h(anteriores):'Início independente')+'</small></b></div>'+detalhePasso(op(k),i);
  }).join(''):passos.map((k,i)=>'<div class="fx-passo">'+tag(i+1,'blue')+'<b>'+h(op(k).nome)+'</b>'+
-  (i?btn('↑','passo-subir',String(i),'fx-soft'):'')+btn('Remover','passo-remover',String(i),'fx-link')+'</div>'+detalhePasso(op(k),i)).join('');
+  (i?btn('↑','passo-subir',String(i),'fx-soft').replace('data-fx=', 'aria-label="Subir etapa '+(i+1)+'" data-fx='):'')+btn('Remover','passo-remover',String(i),'fx-link').replace('data-fx=', 'aria-label="Remover etapa '+(i+1)+'" data-fx=')+'</div>'+detalhePasso(op(k),i)).join('');
  const emEspera=[...new Set(passos.map(op).filter(p=>!by(s.setores,p.setorId).id).map(p=>p.nome))];
  const preparacao=passos.length&&op(passos.at(-1)).preparacao;
  const final=preparacao?'<p class="fx-note">Adicione a operação de produção que recebe o material ou o projeto.</p>':passos.length?'<div class="fx-passo">'+tag('✓','mint')+'<b>Conferência em '+h(op(passos.at(-1)).nome)+'</b></div>':'';
  const fimLista=(passos.length&&!preparacao?fim.fim||[]:[]).map(([,nome])=>'<div class="fx-passo">'+tag('→','blue')+'<b>'+h(nome)+'</b></div>').join('');
  const pronto=passos.length&&!preparacao&&saida&&!o.bloqueada&&ctx.pcp;
- return painel(barra('O.S. '+o.numero+' · '+o.cliente,tag(o.categoria||'Produção'))+
- produto208(o,item)+referenciasItem209(s,item,o)+modelosSalvos209(o,item)+
- (perfil.veicular?'<p class="fx-muted">Adesivo automotivo com serviço externo. Confira a aplicação no veículo e inclua recorte se o projeto pedir.</p>':'')+
- (perfil.externo&&saida&&['retirada','pronto'].includes(saida)?'<p class="fx-reason">A origem indica serviço externo. Confirme a mudança de saída antes de gravar.</p>':'')+
- (perfil.interno&&saida&&saida!=='retirada'?'<p class="fx-reason">A origem indica retirada. Revise a saída antes de gravar.</p>':'')+
- (['instalacao','entrega'].includes(saida)?escalaPrevista208(s,ctx,caminho.equipePlanoId,item.id):'')+
- selecao210(s)+'<div class="fx-rotas"><section><h3>1. Por onde vai passar?</h3><div class="fx-row">'+atalhos+'</div>'+
- (frentes?(perfil.veicular?'<details><summary>Frentes em paralelo</summary><div class="fx-row">'+frentes+'</div></details>':'<h3>Frentes em paralelo</h3><div class="fx-row">'+frentes+'</div>'):'')+
- (modelo.id?'<p class="fx-muted">As frentes se encontram na montagem. Use Limpar para criar uma sequência livre.</p>':'<details'+(passos.length&&!perfil.veicular?' open':'')+'><summary>Adicionar setor</summary><div class="fx-row fx-setores-add">'+montar+'</div></details>')+
- '<h3>2. Como termina?</h3><div class="fx-row">'+saidas.map(x=>btn(x.nome,'saida',x.id,x.id===saida?'fx-primary':'')).join('')+
- '</div><p class="fx-muted">Saídas ficam na programação. A entrega física precisa de confirmação.</p></section>'+
- '<section class="fx-previa">'+barra('Roteiro do item',passos.length?btn('Limpar','passo-limpar','','fx-link'):'')+
- (s.planoMaquinas&&passos.some(passoLetra)?campoPlano(-1,'tipoLetra','Tipo de letra',caminho.tipoLetra,'Se aplicável, ex. letra caixa')+
-  (!passos.includes('pintura')&&!modelo.id?btn('+ Pintura','passo-add','pintura','fx-link'):''):'')+
- (trilha||avisoVazio('Escolha a primeira operação.'))+final+fimLista+
- (fim.id==='pronto'&&passos.length&&!preparacao?tag('Pronto no próprio setor','mint'):'')+
- (emEspera.length?'<p class="fx-note">Somente programação por enquanto em '+h(emEspera.join(', '))+'. A sequência aguarda a liberação desses postos.</p>':'')+
- (ctx.pcp?'<button type="button" class="fx-btn fx-primary" data-fx="caminho-gravar" '+(pronto?'':'disabled')+'>Gravar caminho do item</button>':'<p>Prévia da gestão. A gravação é feita pelo PCP.</p>')+
- '</section></div>');
+ const previa=rota==='prever-caminho'||!ctx.pcp;
+ const ficha=by(s.produtos209,caminho.catalogoId);
+ const atencao=perfil.externo&&['retirada','pronto'].includes(saida)?'A origem indica serviço externo. Confira a saída escolhida.':
+  perfil.interno&&saida&&saida!=='retirada'?'A origem indica retirada. Confira a saída escolhida.':'';
+ const motivo=o.bloqueada?'Origem em revisão':!passos.length?'Adicione uma etapa':preparacao?'Inclua uma operação de produção':!saida?'Selecione a saída':'Roteiro e saída definidos';
+ const equipe=['instalacao','entrega'].includes(saida)?escalaPrevista208(s,ctx,caminho.equipePlanoId,item.id):'';
+ return '<div class="pl211" data-plano211="'+h(JSON.stringify([o.id,item.id]))+'">'+
+  (s.oficina210?topoItem211(o,item,perfil):painel(barra('O.S. '+o.numero+' · '+o.cliente,tag(o.categoria||'Produção'))+produto208(o,item)))+
+  '<div class="pl211-grid"><section class="pl211-box pl211-rota">'+
+  '<div class="pl211-title"><div><small>01 &nbsp; PRODUÇÃO</small><h2>Roteiro do item</h2></div>'+tag(passos.length+(passos.length===1?' etapa':' etapas'),'blue')+
+  (passos.length?btn('Limpar','passo-limpar','','fx-link'):'')+'</div>'+
+  referenciasItem209(s,item,o)+
+  (perfil.veicular?'<p class="fx-muted">Confira a aplicação no veículo e inclua o recorte se o projeto pedir.</p>':'')+
+  (s.planoMaquinas&&passos.some(passoLetra)?campoPlano(-1,'tipoLetra','Tipo de letra',caminho.tipoLetra,'Ex. letra caixa')+
+   (!passos.includes('pintura')&&!modelo.id?btn('+ Pintura','passo-add','pintura','fx-link'):''):'')+
+  '<div class="pl211-trilha">'+(trilha||avisoVazio('Adicione uma etapa ou escolha uma sequência para começar.'))+'</div>'+
+  montarOpcoes211(montar,modelo,atalhos,frentes,s,o,item)+
+  '<div class="pl211-check">'+final+fimLista+(fim.id==='pronto'&&passos.length&&!preparacao?tag('Pronto no próprio setor','mint'):'')+'</div>'+
+  '</section><aside class="pl211-side"><section class="pl211-box">'+
+  '<div class="pl211-title"><div><small>02 &nbsp; DESTINO</small><h2>Como termina?</h2></div></div>'+
+  '<div class="pl211-saidas">'+saidas.map(x=>btn(x.nome,'saida',x.id,x.id===saida?'fx-selected':'').replace('data-fx=','aria-pressed="'+(x.id===saida)+'" data-fx=')).join('')+'</div>'+
+  (atencao?'<p class="fx-reason">'+h(atencao)+'</p>':'')+equipe+
+  '<small>A saída prevista depende da confirmação da entrega.</small></section>'+
+  '<section class="pl211-box pl211-final"><div class="pl211-title"><div><small>03 &nbsp; REVISÃO</small><h2>'+h(motivo)+'</h2></div></div>'+
+  (ficha.revisar?'<p><b>Decisão do PCP</b> · '+h(ficha.revisar)+'</p>':'')+
+  (emEspera.length?'<p class="fx-note"><b>Somente programação</b> · '+h(emEspera.join(', '))+'. A execução aguarda liberação.</p>':'')+
+  (previa?'<div class="pl211-leitura">Prévia da gestão. A gravação é feita pelo PCP.</div>':
+   '<button type="button" class="fx-btn fx-primary" data-fx="caminho-gravar" '+(pronto?'':'disabled')+'>Gravar caminho do item</button>')+
+  '</section></aside></div></div>';
 }
 function editarCaminho(op,id){
  const {s,ctx}=ui,prevendo=rota==='prever-caminho'&&ctx.gestao,o=prevendo?by(candidatas(s),tid):by(s.os,osId);
@@ -1417,11 +1902,168 @@ async function acaoKits(op,id,el){
 
 
 // Planejamento do PCP. Este painel não chama os comandos operacionais de visita.
+
+// Dados reais da Performance e planejamento da frota. Não grava nos cadastros de origem.
+const vistas211=(()=>{
+ const ls=x=>Array.isArray(x)?x:[];
+ const animais=new Set(['aguia','leao','pantera','lobo','tigre','falcao','carcara','onca','lobo-guara','touro']);
+ function marca(e){
+  const src=typeof e?.logo==='string'&&e.logo.length<=40000&&/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(e.logo)?e.logo:
+   animais.has(e?.animal)?'equipe-'+e.animal+'.webp':'';
+  return src?'<img class="inst211-logo" loading="lazy" alt="" width="40" height="40" src="'+h(src)+'">':'';
+ }
+ function periodo(mes,hoje){
+  if(!/^20\d\d-(0[1-9]|1[0-2])$/.test(mes)||mes>hoje.slice(0,7))return null;
+  const fim=new Date(Date.UTC(Number(mes.slice(0,4)),Number(mes.slice(5)),0)).toISOString().slice(0,10);
+  return {de:mes+'-01',ate:fim<hoje?fim:hoje};
+ }
+ function ranking(r,p){
+  if(!p||r?.criterio!=='valor-confirmado'||r.periodo?.de!==p.de||r.periodo?.ate!==p.ate||!Array.isArray(r.equipes)||!r.resumo||r.resumo.equipes!==r.equipes.length||
+     typeof r.fechado!=='boolean'||![r.resumo.entregasConfirmadas,r.resumo.aConferir].every(v=>Number.isInteger(v)&&v>=0)||
+     r.equipes.some(e=>!Number.isSafeInteger(e?.posicao)||e.posicao<1||!e.nome||!Number.isInteger(e.entregas)||!Number.isFinite(e.equivalentes)))throw Error('Confira a fonte.');
+  const n=r.resumo;
+  const linhas=r.equipes.map(e=>'<article><strong>'+h(e.posicao)+'º</strong>'+marca(e)+'<div><b>'+h(e.nome)+'</b><small>'+
+   h(({individual:'Individual',composicao:'Composição',equipe:'Equipe'})[e.tipo]||'Participação')+' · '+h(e.entregas)+(e.entregas===1?' entrega':' entregas')+'</small><small>'+
+   h(e.equivalentes.toLocaleString('pt-BR',{maximumFractionDigits:2}))+(e.equivalentes===1?' O.S. equivalente':' O.S. equivalentes')+'</small></div></article>').join('');
+  return '<div class="fx-row">'+tag(r.fechado?'Fechado'+(r.revisao?' · revisão '+r.revisao:''):'Provisório',r.fechado?'mint':'gold')+
+   '<small>'+h(dataCurta(p.de))+' a '+h(dataCurta(p.ate))+' · '+h(n.entregasConfirmadas)+(n.entregasConfirmadas===1?' entrega conferida · ':' entregas conferidas · ')+h(n.aConferir)+' a conferir</small></div>'+
+   (linhas?'<div class="inst211-top">'+linhas+'</div>':avisoVazio('Nenhuma participação classificada por valor no período.'))+
+   '<p class="fx-muted">Performance do PCP · Todas as equipes e participações do período, por valor confirmado. Inclui entregas de outras O.S. Cada equipe recebe sua parcela nas entregas compartilhadas. A programação fica fora do ranking.</p>'+
+   [n.semBase?n.semBase+' aguardando base':'',n.semPontos?n.semPontos+' sem pontos por retrabalho':'',n.falhaComprovada?n.falhaComprovada+' sem pontos por falha comprovada':'',r.avisoDecisoes].filter(Boolean).map(v=>'<p class="inst210-aviso">'+h(v)+'</p>').join('');
+ }
+ function dataLocal(t){return new Date((Number.isFinite(t)?t:Date.now())-10800000).toISOString().slice(0,10)}
+ function painelRanking(c){
+  const mes=dataLocal(c.agora).slice(0,7);
+  return painel(barra('Ranking de entregas', '<div class="fx-row"><input aria-label="Mês do ranking" data-mes211 type="month" min="2000-01" max="'+mes+'" value="'+mes+'"><button class="fx-btn" type="button" data-repetir211>Atualizar ranking</button></div>')+
+   '<div data-ranking211 aria-live="polite">Consultando a Performance...</div>');
+ }
+ function carregar(el,ctx){
+  const alvo=el.querySelector('[data-ranking211]'),campo=el.querySelector('[data-mes211]');
+  if(!alvo||!campo||ctx.posto||!(ctx.pcp||ctx.gestao))return;
+  if(demo){alvo.textContent='Ranking oficial indisponível na demonstração.';campo.disabled=true;el.querySelector('[data-repetir211]').disabled=true;return}
+  let seq=0;
+  const atualizar=async()=>{
+   const id=++seq,g=geracao,p=periodo(campo.value,dataLocal(ctx.agora));
+   if(!p){alvo.textContent='Selecione um mês até o atual.';return}
+   alvo.textContent='Consultando a Performance...';
+   const valido=()=>id===seq&&geracao===g&&alvo.isConnected&&ui.ctx?.id===ctx.id&&rota==='saidas';
+   try{
+    const r=await request({action:'performanceRankingEquipe',...p,ordemValor:true});
+    if(valido())alvo.innerHTML=ranking(r,p);
+   }catch{if(valido())alvo.textContent='Ranking temporariamente indisponível. Use Atualizar ranking.'}
+  };
+  campo.addEventListener('change',atualizar);el.querySelector('[data-repetir211]').onclick=atualizar;
+  atualizar();
+ }
+ function janela(v){
+  const margem=Number(v.deslocamento??0)*60000;
+  const minuto=h=>Date.parse(v.data+'T'+h+':00-03:00');
+  const inicio=minuto(v.inicio),fim=minuto(v.fim);
+  if(!Number.isFinite(inicio)||!Number.isFinite(fim)||inicio>=fim||!Number.isInteger(margem)||margem<0||margem>86400000)return null;
+  return {inicio:inicio-margem,fim:fim+margem,pendente:!!((v.saida||v.partida)&&!v.retorno)};
+ }
+ const sobrepoe=(a,b)=>a.inicio<(b.pendente?Infinity:b.fim)&&b.inicio<(a.pendente?Infinity:a.fim);
+ const uso=s=>[...ls(s.visitas),...ls(s.saidas208)].filter(v=>!v.cancelada&&v.veiculoId);
+ function agenda(s,dia){
+  const ini=Date.parse(dia+'T00:00:00-03:00');
+  const corte={inicio:ini,fim:ini+86400000};
+  const carros=ls(s.elencoPCP211?.frota).map(c=>({...c,viagens:[]}));
+  for(const v of uso(s)){
+   const j=janela(v);
+   if(j&&!sobrepoe(corte,j))continue;
+   let carro=carros.find(f=>f.id===v.veiculoId);
+   if(!carro){carro={id:v.veiculoId,nome:v.escala?.veiculo||'Veículo histórico',motivo:'Sem vínculo atual',viagens:[],historico:true};carros.push(carro)}
+   carro.viagens.push({v,j,plano:ls(s.saidas208).includes(v)});
+  }
+  for(const f of carros){
+   f.viagens.sort((a,b)=>(a.j?.inicio||0)-(b.j?.inicio||0));
+   for(const i of f.viagens)i.alerta=!i.j?'Horário a conferir':i.j.pendente?'Retorno pendente':
+    f.viagens.some(p=>p!==i&&p.j&&sobrepoe(i.j,p.j))?'Sobreposição':'';
+  }
+  return carros;
+ }
+ function simular211(s,carro,op){
+  if(!op||!op.pessoas&&!op.de&&!op.ate)return '';
+  if(op.pessoas&&(!Number.isInteger(+op.pessoas)||+op.pessoas<1||+op.pessoas>100))return 'Revise a quantidade de pessoas';
+  if(op.pessoas&&(!carro.lugares||+op.pessoas>carro.lugares))return carro.lugares?'Lotação insuficiente':'Lotação não informada';
+  if(op.de||op.ate){
+   const j=janela({data:op.dia,inicio:op.de,fim:op.ate});
+   if(!j)return 'Revise saída e retorno';
+   const planos=uso(s).filter(v=>v.veiculoId===carro.id).map(janela);
+   if(planos.some(v=>!v))return 'Horário a conferir';
+   if(planos.some(v=>sobrepoe(j,v)))return 'Conflito na agenda';
+  }
+  return op.de?(op.pessoas?'Horário e lotação compatíveis':'Sem conflito na agenda'):'Atende à lotação';
+ }
+ function quadroFrota(s,dia,op){
+  const carros=agenda(s,dia),viagens=carros.flatMap(f=>f.viagens);
+  const resumo='<div class="fx-row">'+tag(carros.filter(f=>!f.historico).length+' no cadastro')+
+   tag('Para planejar · '+carros.filter(f=>!f.motivo).length,'mint')+tag('Janelas no dia · '+viagens.length,'blue')+
+   tag('Com alerta · '+viagens.filter(x=>x.alerta).length,viagens.some(x=>x.alerta)?'gold':'gray')+'</div>';
+  return resumo+(carros.length?'<div class="inst211-carros">'+carros.map(f=>{
+   const sim=simular211(s,f,op);
+   const marca=f.motivo||((f.viagens.length?f.viagens.length+(f.viagens.length===1?' alocação':' alocações'):'Sem previsão no dia'));
+   return '<section><div class="fx-row">'+tag(marca,f.motivo?'gold':f.viagens.length?'blue':'mint')+'</div><b><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M2 17V9h13v8M15 11h4l3 4v2h-2M2 17h2m4 0h8"/><circle cx="6" cy="17" r="2"/><circle cx="18" cy="17" r="2"/></svg>'+h(f.nome)+'</b>'+
+    '<small>'+h([f.modelo!==f.nome?f.modelo:'',f.placa,f.lugares?f.lugares+(f.lugares===1?' lugar':' lugares'):'Lotação a confirmar'].filter(Boolean).join(' · '))+'</small>'+
+    (sim?tag(sim,/^(Atende|Sem conflito|Horário e lotação)/.test(sim)?'blue':'gold'):'')+
+    f.viagens.map(({v,j,alerta,plano})=>{
+     const o=by(s.os,v.osId);
+     return '<article><b>'+h(o.id?'O.S. '+o.numero:'Visita registrada')+' · '+h(v.escala?.equipe||by(s.equipesPlano208,v.equipeId).nome||'Equipe a conferir')+'</b>'+
+      '<small>'+h([plano?'Plano':'Visita',j?data(j.inicio)+' → '+data(j.fim):'',v.escala?.condutor].filter(Boolean).join(' · '))+'</small>'+
+      (alerta?tag(alerta,'red'):'')+
+      (plano&&o.id?btn('Ver programação','saida.abrir',JSON.stringify([o.id,v.itemId,v.id]),'fx-link'):'')+'</article>';
+    }).join('')+'</section>';
+  }).join('')+'</div>':avisoVazio('Nenhum veículo retornado pelo elenco do PCP.'));
+ }
+ function frota(s,c){
+  if(!c||c.posto||!(c.gestao||c.pcp))return '';
+  const d=dataLocal(c.agora);
+  return painel(barra('Frota e alocação', '<div class="fx-row"><input type="date" data-dia211 aria-label="Dia da frota" value="'+d+'">'+btn(c.pcp?'Planejar saída':'Consultar saídas','nav','saidas','fx-soft')+'</div>')+
+   '<p class="fx-muted">Ativos do Painel · Horários de Brasília com ida e volta. Apenas visitas e planos vinculados a este fluxo. Confirme a disponibilidade operacional antes de sair.</p>'+
+   '<div class="os211-sim"><div><b>Simular uma saída</b><small>Compare horários e lotação, incluindo quem dirige. A simulação não reserva o carro.</small></div>'+
+   campo('Saída','<input type="time" data-sim211="de">')+campo('Retorno','<input type="time" data-sim211="ate">')+
+   campo('Pessoas','<input type="number" min="1" max="100" data-sim211="pessoas" placeholder="Total">')+
+   '<button type="button" class="fx-btn" data-limpar211>Limpar</button></div>'+
+   '<div data-frota211 aria-live="polite">'+(Array.isArray(s.elencoPCP211?.frota)?quadroFrota(s,d):avisoVazio('Elenco de veículos indisponível nesta versão.'))+'</div>');
+ }
+ function conflitos(s,v,n){
+  const j=janela(v),a=uso(s);
+  return ls(s.resumoSaidas208?.veiculos).filter(f=>!f.simulado).map(f=>{
+   const planos=a.filter(x=>x.veiculoId===f.id);
+   const aviso=n>f.lugares?'Lotação insuficiente':!j?'Defina data e horários':
+    planos.some(x=>!janela(x))?'Rever horários':
+    planos.some(x=>janela(x).pendente&&sobrepoe(j,janela(x)))?'Retorno pendente':
+    planos.some(x=>sobrepoe(j,janela(x)))?'Horário ocupado':'';
+   return {f,aviso};
+  });
+ }
+ function atualizar(box,s){
+  const alvo=box?.querySelector('[data-carros211]');
+  if(!alvo||!Array.isArray(s.elencoPCP211?.frota))return;
+  const valor=k=>box.querySelector('[name='+k+']')?.value||'';
+  const ocupantes=new Set([...Array.from(box.querySelectorAll('[name=pessoas]:checked:not(:disabled)'),x=>x.value),valor('liderId'),valor('motoristaId')].filter(Boolean));
+  const janelaAtual={data:valor('data'),inicio:valor('inicio'),fim:valor('fim'),deslocamento:valor('deslocamento')};
+  const carros=conflitos(s,janelaAtual,ocupantes.size);
+  alvo.innerHTML='<b>Veículo · '+ocupantes.size+(ocupantes.size===1?' pessoa prevista':' pessoas previstas')+'</b><p class="fx-muted">A janela inclui o deslocamento. A validação final ocorre ao salvar o plano.</p><div class="inst211-opcoes">'+
+   carros.map(({f,aviso})=>'<button type="button" class="fx-btn" data-carro211="'+h(f.id)+'" aria-pressed="'+(valor('veiculoId')===f.id)+'" '+(aviso?'disabled':'')+'><b>'+h(f.nome)+'</b><small>'+h([by(s.elencoPCP211.frota,f.id).placa,f.lugares+(f.lugares===1?' lugar':' lugares')].filter(Boolean).join(' · '))+'</small>'+tag(aviso||'Sem conflito no plano',aviso?'gold':'mint')+'</button>').join('')+'</div>';
+  const atual=carros.find(x=>x.f.id===valor('veiculoId'));
+  if(atual?.aviso)alvo.innerHTML+='<p class="inst210-aviso">Veículo selecionado · '+h(atual.aviso)+'</p>';
+  alvo.onclick=e=>{
+   const b=e.target.closest('button[data-carro211]');
+   if(!b||b.disabled)return;
+   const select=box.querySelector('[name=veiculoId]');
+   select.value=b.dataset.carro211;select.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+ }
+ return {agenda,conflitos,janela,marca,ranking,periodo,painelRanking,carregar,frota,quadroFrota,atualizar,simular211};
+})();
+// fim das projeções 211
+
 const saidaTela208=(()=>{
  function quadro210(s){
   const mapa=new Map(),ativos=lista(s.saidas208).filter(x=>x.destino==='instalacao'&&!x.cancelada);
   const sem={nome:'A programar',cards:[]},fim={nome:'Aguardando conferência',cards:[]};
-  for(const e of s.resumoSaidas208.equipes)mapa.set(e.id,{nome:e.nome,cards:[]});
+  for(const e of s.resumoSaidas208.equipes)mapa.set(e.id,{nome:e.nome,logo:vistas211.marca(by(s.elencoPCP211?.marcas,e.id)),cards:[]});
   for(const l of s.resumoSaidas208.linhas){
    const o=by(s.os,l.osId);
    if(l.destino!=='instalacao'||!l.livre||!o.id||o.cancelada||o.encerrada||o.finalizadaEm)continue;
@@ -1445,7 +2087,7 @@ const saidaTela208=(()=>{
   function barraCartao(o,t,q){return '<small>O.S. '+h(o.numero)+' · '+h(q)+' un.</small><b>'+h(t)+'</b>'}
   return painel(barra('Programação por equipe',tag('Todas as O.S. · planejamento','blue'))+
    '<p class="fx-muted">Cada visita aparece uma vez. Equipes de apoio ficam no card da principal. Saldos e conferências abaixo são do planejamento.</p>'+
-   '<div class="inst210-listas" tabindex="0" role="region" aria-label="Agenda por equipe">'+[sem,...mapa.values(),fim].map(col=>'<section class="inst210-col"><h3>'+h(col.nome)+tag(col.cards.length)+'</h3>'+
+   '<div class="inst210-listas" tabindex="0" role="region" aria-label="Agenda por equipe">'+[sem,...mapa.values(),fim].map(col=>'<section class="inst210-col"><h3>'+(col.logo||'')+h(col.nome)+tag(col.cards.length)+'</h3>'+
     (col.cards.join('')||'<p class="fx-muted">Sem cartões</p>')+'</section>').join('')+'</div>');
  }
  function mensagem210(o,v){
@@ -1506,7 +2148,7 @@ const saidaTela208=(()=>{
    campo('Local previsto',input('local',ref?.local||(externo?'':'Balcão'),'text','maxlength="180" required'))+campo('Acesso e condições',input('acesso',ref?.acesso||'','text','maxlength="180"'))+
    (externo?campo('Minutos por trecho',input('deslocamento',0,'number','min="0" max="1440" required'))+
     campo('Equipe principal',sel('equipeId',a.equipes,prevista.id))+(l.destino==='instalacao'?campo('Equipe de apoio',sel('apoioId',a.equipes,'','Sem apoio')):'')+campo('Veículo',sel('veiculoId',a.veiculos))+campo('Responsável',sel('liderId',pessoas))+campo('Condutor previsto',sel('motoristaId',pessoas)):'')+'</div>'+
-   (externo?'<p class="fx-muted">Os membros disponíveis são selecionados pela equipe. Confira o responsável e o condutor. Eles entram automaticamente na previsão de ocupação.</p><p data-apoio-aviso class="inst210-aviso"></p>'+
+   (externo?'<p class="fx-muted">Os membros disponíveis são selecionados pela equipe. Confira o responsável e o condutor. Eles entram automaticamente na previsão de ocupação.</p><p data-apoio-aviso class="inst210-aviso"></p><div data-carros211 aria-live="polite"></div>'+
     '<details><summary>Participantes previstos · ajustar</summary><div class="fx-grid">'+pessoas.map(p=>chk('pessoas',p.nome,false,p.id)).join('')+'</div></details>'+
     '<p><b>Equipamentos compartilhados</b></p><div class="fx-grid">'+a.ferramentas.map(k=>chk('ferramentaIds',k.nome,false,k.id)).join('')+'</div>'+
     '<p class="fx-muted">Itens marcados como simulação representam capacidade hipotética. A janela considera a viagem de ida e de volta.</p>':'')+
@@ -1525,7 +2167,7 @@ const saidaTela208=(()=>{
  function tela(s,ctx,o){
   if(ctx.posto||!(ctx.pcp||ctx.gestao))return avisoVazio('Área reservada ao planejamento.');
   if(!s.resumoSaidas208)return avisoVazio('O servidor ainda não oferece o planejamento de saídas.');
-  if(!o?.id)return quadro210(s)+avisoVazio('Escolha uma O.S. para ver as saídas.');
+  if(!o?.id)return quadro210(s)+vistas211.painelRanking(ctx)+avisoVazio('Escolha uma O.S. para ver as saídas.');
   const itens=s.resumoSaidas208.linhas.filter(l=>l.osId===o.id);
   const planos=lista(s.saidas208).filter(v=>v.osId===o.id).sort((a,b)=>(a.data+a.inicio).localeCompare(b.data+b.inicio));
   const visitas=lista(s.visitas).filter(v=>v.osId===o.id&&!v.cancelada);
@@ -1565,7 +2207,7 @@ const saidaTela208=(()=>{
     '<div class="fx-row">'+b('PDF da visita','pdf',v.id)+b('PDF do dia','diario',v.id)+(viagem(v)?b('PDF da equipe no dia','equipe',v.id):'')+b('Texto para WhatsApp','texto',v.id)+'<a target="_blank" rel="noopener noreferrer" class="fx-btn" href="https://www.google.com/maps/search/?api=1&amp;query='+h(encodeURIComponent(v.local))+'">Abrir mapa</a>'+'</div></div>'+
     (pode&&l&&v.aceite&&!v.assistencia&&(!viagem(v)||v.retorno)?novo(s,l,v):''));
   }).join('');
-  return '<div data-central-saidas="'+h(o.id)+'">'+quadro210(s)+inicio+
+  return '<div data-central-saidas="'+h(o.id)+'">'+quadro210(s)+vistas211.painelRanking(ctx)+inicio+
    painel(barra('Performance · O.S. '+o.numero,tag('Conferência por item · leitura','blue'))+
     '<div class="inst210-conf" data-conferidas210 aria-live="polite">Consultando as entregas oficiais...</div>')+espelho+(linhas||avisoVazio('Defina retirada, entrega ou instalação no roteiro do item.'))+
    (historico?barra('Agenda simulada',tag('Horário de Brasília'))+historico:'')+'</div>';
@@ -1937,7 +2579,9 @@ const central208=(()=>{
   const vis=arr(s.visitas).filter(v=>v.data>=d.hoje&&v.data<=d.fim&&!v.cancelada&&!v.retorno&&d.mapa.has(v.osId));
   const origens=new Set(arr(s.os).map(o=>o.origemId));
   const candidatas=arr(s.pedidos).filter(p=>!p.bloqueada&&(s.produtos209?p.itens?.length>0:p.itens?.length===1)&&!origens.has(p.origemId));
-  const resumo=barra('Carteira de produção',btn('Modo TV','central.tv','','fx-primary'))+
+  const resumo=s.oficina210?'<div class="pc211-tit">'+barra('Painel de planejamento',btn('Modo TV','central.tv','','fx-soft'))+
+   '<small>'+h(revisao)+' · '+h(s.fontes?.em?'Fonte de '+data(s.fontes.em):'Data da fonte indisponível')+'</small></div>'+painelTrabalho211(s,c):
+   barra('Carteira de produção',btn('Modo TV','central.tv','','fx-primary'))+
    info(revisao+' · '+(s.fontes?.origem||'Fluxo do PCP')+(s.fontes?.em?' · Fonte de '+data(s.fontes.em):' · Data da fonte indisponível'))+
    (s.piloto?info('O painel mede as O.S. planejadas no piloto. As filas externas de acompanhamento ficam fora da medição de bloqueios da fábrica.'):'')+
    (candidatas.length?painel(barra('A planejar · '+candidatas.length,btn('Ver candidatas','nova','','fx-soft'))+info('Pedidos do ERP fora dos totais abaixo até entrar no roteiro.')):'');
@@ -1951,7 +2595,7 @@ const central208=(()=>{
     return '<div class="fx-list fx-row fx-between"><b>'+h(nomeFila(m))+'</b>'+tag(m.disponivel&&m.setores?.length?'Liberada':'Sem liberação',m.disponivel&&m.setores?.length?'mint':'gray')+
      (tt.length?btn('Ver etapas · '+tt.length,'central.maquina',JSON.stringify([m.id,0]),'fx-soft'):tag('Sem etapas'))+'</div>';
    }).join('')):'';
-  const operacao=painel(barra('Operação · Agora',btn('Ver indicadores','nav','metricas','fx-link'))+
+  const operacao=painel(barra('Operação · Agora',s.oficina210?tag('Etapas do quadro','blue'):btn('Ver indicadores','nav','metricas','fx-link'))+
    '<div class="fx-row">'+['fila','retidas','retrabalho','conferencia','finalizadas','compras','pendencias210','montar','instalacao','saidas'].map(k=>tem(d,k)).join('')+'</div>'+
    info('Cada indicador conta etapas. Instalação inclui etapas futuras do roteiro. Saídas e acompanhamento podem incluir previsão de entrega. A conclusão de uma etapa não comprova entrega física.')+
    '<div class="fx-nums">'+linha('Máquinas liberadas',habilitadas.length+' de '+maquinas.length)+linha('Pessoas com acesso de execução',comAcesso.size)+
@@ -1979,6 +2623,9 @@ const central208=(()=>{
   const planos=avisos.length?painel(barra('Pendências dos planos',tag(avisos.length,'gold'))+
    avisos.slice(0,3).map(sinal).join('')+(avisos.length>3?detalhe('Mais '+(avisos.length-3)+' avisos',avisos.slice(3).map(sinal).join('')):'')+
    info('As pendências de planejamento ficam fora das baixas e dos bloqueios reais.')):'';
+  if(s.oficina210)return '<div class="fx-central pc211">'+resumo+
+   '<div class="pc211-grid"><div class="pc211-silk">'+silk(s,d)+planos+vendas+'</div><div class="pc211-live">'+filasPlanejamento211(s,c,d)+operacao+'</div></div>'+
+   recursos+parteFinancas(d)+simuladores(s,c)+'</div>';
   return '<div class="fx-central">'+resumo+silk(s,d)+vendas+planos+operacao+recursos+parteFinancas(d)+simuladores(s,c)+'</div>';
  }
  // A TV recebe só contagens e textos fixos. Nem o nome de um setor é lido de texto livre.
@@ -2025,7 +2672,7 @@ const central208=(()=>{
  }
  function agir(op,id,el){
   const {s,ctx}=ui;
-  if(!pode(ctx)||!s||rota!=='central')return;
+  if(!pode(ctx)||!s||!(rota==='central'||(rota==='carteira'&&op==='central.os')||(rota==='metricas'&&permitePlano208(s,ctx)&&['central.lista','central.etapa','central.os','central.tv'].includes(op))))return;
   if(op==='central.plano'){
    const [aba,oid]=JSON.parse(id);
    if(['compras','kits','saidas'].includes(aba)&&(!oid||by(s.os,oid).id))return abrir(aba,oid||osId);
@@ -2049,7 +2696,7 @@ const central208=(()=>{
   if(op==='central.etapa'||op==='central.os'){
    const t=op==='central.etapa'?by(s.tarefas,id):null,o=by(s.os,t?t.osId:id);
    if(!o.id)return;
-   fechar();filtro='';filaSetor='';ramo='central';return abrir(t?'tarefa':'quadro',o.id,t?.id||'');
+   fechar();filtro='';filaSetor='';ramo=rota;return abrir(t?'tarefa':'quadro',o.id,t?.id||'');
   }
   if(op==='central.simular'){
    if(id==='faturar'&&!ctx.gestao)return;
@@ -2370,7 +3017,7 @@ const manutencaoTela208=(()=>{
    nota(data(p.inicio)+' a '+data(p.fim)+' · '+tempo(p.fim-p.inicio)+' · '+p.motivo)+
    nota('Ao planejar · '+p.etapas+' etapas atribuídas em '+p.ordens+' O.S. · '+data(p.criada.em))+
    (c.pcp&&!p.cancelada&&p.fim>c.agora?btn('Cancelar plano','recurso208.cancelar',p.id,'fx-link'):'')+'</div>').join('');
-  return cab+(ag.length?painel(expande('Agenda e histórico de planejamento · '+ag.length,agenda,true)):'')+
+  return vistas211.frota(s,c)+cab+(ag.length?painel(expande('Agenda e histórico de planejamento · '+ag.length,agenda,true)):'')+
    (dd.length?'<div class="fx-grid">'+dd.map(d=>cartao(s,c,d)).join('')+'</div>':avisoVazio('Nenhuma máquina no cadastro disponível para consulta.'));
  }
  async function agir(op,id,el){
@@ -2407,28 +3054,110 @@ const manutencaoTela208=(()=>{
 function painelRecursos208(s,ctx,o){return manutencaoTela208.tela(s,ctx)}
 async function acaoRecursos208(op,id,el){return manutencaoTela208.agir(op,id,el)}
 
+// A mesma seleção da Central rege os totais, as listas de detalhe e os dois gráficos de etapas.
+function leitura211(s,c,d=central208.dados(s,c)){
+ if(!d)return null;
+ const {grupos:g,hoje}=d;
+ const fim=Date.parse(hoje),dias=new Map();
+ if(Number.isFinite(fim)){
+  for(let i=6;i>=0;i--)dias.set(new Date(fim-i*86400000).toISOString().slice(0,10),0);
+  const validas=new Set(s.os.filter(o=>!o.cancelada).map(o=>o.id));
+  for(const t of s.tarefas){
+   if(t.estado!=='concluida'||!validas.has(t.osId)||!Number.isFinite(t.fim)||Math.abs(t.fim-10800000)>8640000000000000)continue;
+   const dia=new Date(t.fim-10800000).toISOString().slice(0,10);
+   if(dias.has(dia))dias.set(dia,dias.get(dia)+1);
+  }
+ }
+ const setores=new Map();
+ for(const t of d.agora){
+  const id=alvo210(t);
+  if(!setores.has(id))setores.set(id,{id,nome:by(s.oficina210,id).nome||by(s.setores,id).nome||'Setor a identificar',n:0,bloq:0});
+  const set=setores.get(id);
+  set.n++;if(d.retidos.has(t.id))set.bloq++;
+ }
+ const carga=[...setores.values()].sort((a,b)=>b.n-a.n||b.bloq-a.bloq||a.nome.localeCompare(b.nome,'pt-BR'));
+ const partes=[['Liberadas',g.fila.length,'#167c72','fila'],['Bloqueadas',g.retidas.length,'#bc431f','retidas'],['Acompanhamento',g.saidas.length,'#5263c9','saidas']];
+ const demais=d.agora.length-partes.reduce((n,x)=>n+x[1],0);
+ if(demais>0)partes.push(['Demais estados',demais,'#718299','']);
+ return {hoje,g,dias,carga,partes,ativas:d.agora.length,futuras:d.ativas.length-d.agora.length};
+}
+function barrasSetores211(carga,limite=6){
+ return carga.slice(0,limite).map(({id,nome,n,bloq})=>{
+  const vinculo=mostraMapa()&&by(mapaAtual(),id).id;
+  const info='<span>'+h(nome)+'</span><b>'+n+'</b><span class="ind211-bar"><i style="width:'+100*(n-bloq)/carga[0].n+'%"></i><i style="width:'+100*bloq/carga[0].n+'%"></i></span><small>'+bloq+' bloq.</small>';
+  return vinculo?'<button type="button" data-fx="mapa-setor" data-key="'+h(id)+'">'+info+'</button>':'<div>'+info+'</div>';
+ }).join('');
+}
+function filasPlanejamento211(s,c,d){
+ const {carga,ativas}=leitura211(s,c,d);
+ const topo=barra('Fila por setor',btn('Ver indicadores','nav','metricas','fx-link'));
+ return '<section class="fx-panel pc211-carga">'+topo+
+  '<div class="ind211-load">'+(barrasSetores211(carga,5)||avisoVazio('Nenhuma etapa na fila.'))+'</div>'+
+  '<small>'+(carga.length>5?'5 maiores de '+carga.length+' filas · ':'')+ativas+' etapas atuais no quadro. Bloqueios em laranja.</small></section>';
+}
+function painel211(s,c){
+ const r=leitura211(s,c);
+ if(!r)return '';
+ const {hoje,g,dias,carga,partes,ativas,futuras}=r;
+ const ddmm=iso=>iso.slice(8,10)+'/'+iso.slice(5,7);
+ const marca=(label,n,sub,chave,tom)=>'<button type="button" class="ind211-num" style="--ind211:'+tom+'" data-fx="central.lista" data-key="'+chave+'">'+
+  '<span>'+label+'</span><strong>'+n+'</strong><small>'+h(sub)+'</small></button>';
+ const kpis=marca('O.S. no quadro',g.abertas.length,g.semPrazo.length+' sem prazo válido','abertas','#4456be')+
+   marca('Atrasadas no quadro',g.atrasadas.length,'Prazo já vencido','atrasadas','#b43039')+
+   marca('O.S. em risco',g.risco.length,'Exclui as atrasadas','risco','#a95714')+
+   marca('Etapas bloqueadas',g.retidas.length,g.retrabalho.length+' em retrabalho','retidas','#a43b6d')+
+   marca('Concluídas hoje',g.finalizadas.length,'Etapas registradas','finalizadas','#127665');
+ let volta=0;
+ const arcos=partes.filter(p=>p[1]>0).map(([,n,cor])=>{
+  const pct=n/ativas*100;
+  const arco='<circle cx="60" cy="60" r="48" pathLength="100" stroke="'+cor+'" stroke-dasharray="'+pct+' 100" stroke-dashoffset="'+(-volta)+'"/>';
+  volta+=pct;return arco;
+ });
+ const roda='<div class="ind211-wheel"><svg viewBox="0 0 120 120" aria-hidden="true" fill="none" stroke-width="13"><g transform="rotate(-90 60 60)"><circle cx="60" cy="60" r="48" stroke="#e7edf3"/>'+arcos.join('')+'</g></svg><div><strong>'+ativas+'</strong><small>etapas</small></div></div>';
+ const fatias=partes.map(([label,n,cor,chave])=>{
+  const valor='<span style="--ind211:'+cor+'">'+label+'</span><b>'+n+'</b>';
+  return chave?'<button type="button" data-fx="central.lista" data-key="'+chave+'">'+valor+'</button>':'<div>'+valor+'</div>';
+ }).join('');
+ const max=Math.max(1,...dias.values());
+ const barras=[...dias].map(([dia,n],i)=>{
+  const x=24+i*52,alt=95*n/max;
+  return '<g><title>'+ddmm(dia)+' · '+n+' etapas</title><rect x="'+(x-13)+'" y="'+(120-alt)+'" width="26" height="'+alt+'" rx="5" fill="'+(i===6?'#138472':'#5360be')+'"/><text x="'+x+'" y="'+(111-alt)+'" font-weight="700">'+n+'</text><text x="'+x+'" y="141">'+ddmm(dia)+'</text></g>';
+ }).join('');
+ const total=[...dias.values()].reduce((a,b)=>a+b,0);
+ const grafico=!dias.size?avisoVazio('Data do servidor indisponível.'):'<svg role="img" aria-label="Etapas concluídas por dia. '+[...dias].map(([dia,n])=>ddmm(dia)+' · '+n).join(', ')+'" viewBox="0 0 360 150" font-size="13" text-anchor="middle" fill="#354762"><path d="M4 25H356 M4 73H356 M4 120H356" stroke="#dfe6ee" stroke-dasharray="4 3"/>'+barras+'</svg>';
+ const filas=barrasSetores211(carga);
+ const titulo=marca211('Indicadores de produção','Somente o quadro do PCP · '+(hoje?ddmm(hoje)+'/'+hoje.slice(0,4)+' · Brasília':'Data indisponível'),(mostraMapa()?btn('Organograma','nav','setores','fx-soft'):'')+btn('Modo TV','central.tv'));
+ return '<div class="ind211">'+titulo+'<div class="ind211-kpis">'+kpis+'</div>'+
+  '<div class="ind211-charts"><section><h3>Etapas atuais</h3><div class="ind211-dist">'+roda+'<div class="ind211-links">'+fatias+'</div></div><small>'+futuras+' etapas futuras fora do gráfico.</small></section>'+
+  '<section><h3>Conclusões em 7 dias</h3><div class="ind211-trend">'+grafico+'</div><small>'+(dias.size?total+' etapas registradas · hoje em andamento. Zero indica ausência de registro.':'')+'</small></section>'+
+  '<section><h3>Etapas por setor</h3><div class="ind211-load">'+(filas||avisoVazio('Sem etapas atuais.'))+'</div><small>'+ (carga.length>6?'6 maiores filas de '+carga.length+' · ':'')+'Segmento laranja indica bloqueio.</small></section></div>'+
+  '<details class="ind211-nota"><summary>Como ler os indicadores</summary><p>Uma O.S. pode ter várias etapas em paralelo. As filas contam etapas atuais, inclusive as acompanhadas fora do piloto. As bloqueadas incluem espera por impedimento e retrabalho. O risco considera bloqueio próximo ao prazo ou espera acima do limite do setor. As conclusões contam etapas finalizadas no PCP, inclusive de O.S. já encerradas, pela data de Brasília. Cancelamentos ficam de fora.</p></details></div>';
+}
 function metricas(){
  const {s,ctx}=ui;
- const ts=s.tarefas.filter(t=>!['cancelada','concluida'].includes(t.estado)),abertas=s.os.filter(o=>!o.encerrada);
+ if(!ctx||ctx.posto||!(ctx.pcp||ctx.gestao))return '';
+ const abertas=s.os.filter(o=>!o.encerrada&&!o.cancelada),ids=new Set(abertas.map(o=>o.id));
+ const ts=s.tarefas.filter(t=>ids.has(t.osId)&&!['cancelada','concluida'].includes(t.estado));
+ const topo=permitePlano208(s,ctx)?painel211(s,ctx):'';
  const pc=(titulo,tarefas)=>'<details class="fx-panel"><summary>'+h(titulo)+' · '+tarefas.length+'</summary><div class="fx-grid">'+tarefas.map(t=>cartao(t)).join('')+'</div></details>';
- const ord=ts.filter(t=>t.tempo.inicio!=null).sort((a,b)=>b.tempo.setor-a.tempo.setor);
+ const ord=ts.filter(t=>t.tempo?.inicio!=null).sort((a,b)=>b.tempo.setor-a.tempo.setor);
  const agrupadas=setoresDoQuadro(s).map(k=>({...k,tt:ord.filter(t=>t.setorId===k.id)})).filter(k=>k.tt.length).sort((a,b)=>b.tt.length-a.tt.length);
- return painel(barra('Carteira do PCP',s.piloto?'':btn('Modo TV','tv'))+
+ return topo+(topo?'<details class="fx-panel"><summary>Detalhes das filas, tempos e limites de espera</summary>':'')+painel(barra('Carteira do PCP',s.piloto?'':btn('Modo TV','tv'))+
  '<div class="fx-nums">'+linha('O.S. abertas',abertas.length)+linha('Setores em atividade',agrupadas.length)+linha('Cartões nos setores',ord.length)+linha('Etapas futuras',ts.length-ord.length)+'</div>'+
  '<p>Base atual por O.S. única e cartão ativo. Tempo corrido desde a entrada efetiva. As etapas simultâneas não se somam ao prazo.</p>'+
  '<p class="fx-muted">Previsão teórica em fila contínua, com os recursos atribuídos e as durações previstas. '+(s.previsao?'Última operação alocada em '+tempo(s.previsao.fim*60000)+' · '+s.previsao.pendentes.length+' sem encaixe.':'Previsão indisponível.')+' A confirmar conforme turnos, condições e liberações.</p>')+
- pc('Mais antigas',ord)+pc('Prazo de O.S. vencido ou em risco',ts.filter(t=>t.prazo&&t.prazo<=dia()||t.tempo.espera>(s.limites[t.setorId]||Infinity)*3600000))+
+ pc('Mais antigas',ord)+pc('Prazo de O.S. vencido ou em risco',ts.filter(t=>t.prazo&&t.prazo<=dia()||t.tempo?.espera>(s.limites?.[t.setorId]||Infinity)*3600000))+
  pc('Em espera',ord.filter(t=>t.estado==='espera'))+pc('Retrabalho',ord.filter(t=>t.estado==='retrabalho'))+pc('Conferências em aberto',ts.filter(t=>t.conferencia))+(s.piloto?'':pc('Material pendente',ts.filter(t=>s.materiais.some(m=>m.tarefaId===t.id&&m.falta))))+
  pc('Reaproveitamento a decidir',s.tarefas.filter(t=>t.revisar))+(s.piloto?'':pc('Instalações por executar',ts.filter(t=>t.grupo==='Instalação')))+
  painel(barra('Máquinas disponíveis')+'<div class="fx-row">'+s.maquinas.filter(m=>m.disponivel&&m.setores.length).map(m=>btn(m.nome+' · '+ord.filter(t=>t.maquinaId===m.id).length+' em fila','setor',m.setores[0],'fx-mint')).join('')+'</div>')+
  painel(barra('Tempo por impedimento')+temposMotivos(s,ctx))+
  painel(barra('Permanência por setor')+'<p>Passagens de cartões ativos e finalizados. A média e a mediana usam uma observação por passagem.</p>'+
- setoresDoQuadro(s).map(k=>{const vals=s.tarefas.flatMap(t=>t.passagens.filter(a=>(a.setorId||t.setorId)===k.id).map(a=>(a.saida||ctx.agora)-a.entrada)).sort((a,b)=>a-b);const n=vals.length;if(!n)return '';return '<div class="fx-list fx-row fx-between">'+btn(k.nome,'setor',k.id)+'<span>'+n+' passagens · Média '+tempo(vals.reduce((a,b)=>a+b,0)/n)+' · Mediana '+tempo((vals[(n-1)>>1]+vals[n>>1])/2)+'</span></div>'}).join('')+
- (ctx.pcp?forms('limite',campo('Setor',sel('setorId',s.setores))+campo('Alertar após quantas horas de espera?',input('horas',24,'number','min=1 required'))+sub('Definir alerta')):''));
+ setoresDoQuadro(s).map(k=>{const vals=s.tarefas.flatMap(t=>(t.passagens||[]).filter(a=>(a.setorId||t.setorId)===k.id).map(a=>(a.saida||ctx.agora)-a.entrada)).sort((a,b)=>a-b);const n=vals.length;if(!n)return '';return '<div class="fx-list fx-row fx-between">'+btn(k.nome,'setor',k.id)+'<span>'+n+' passagens · Média '+tempo(vals.reduce((a,b)=>a+b,0)/n)+' · Mediana '+tempo((vals[(n-1)>>1]+vals[n>>1])/2)+'</span></div>'}).join('')+
+ (ctx.pcp?forms('limite',campo('Setor',sel('setorId',s.setores))+campo('Alertar após quantas horas de espera?',input('horas',24,'number','min=1 required'))+sub('Definir alerta')):''))+(topo?'</details>':'');
 }
 function temposMotivos(s,ctx){
  const grupos=new Map();
- for(const t of s.tarefas)for(const p of t.passagens)for(const b of p.bloqueios){
+ for(const t of s.tarefas)for(const p of t.passagens||[])for(const b of p.bloqueios||[]){
   if(!grupos.has(b.motivo))grupos.set(b.motivo,[]);
   grupos.get(b.motivo).push({t,ms:(b.ate??p.saida??ctx.agora)-b.de});
  }
@@ -2588,7 +3317,7 @@ function referenciasItem209(s,i,o){
  const decidir=!p.id&&f.roteiro.some(t=>normalizar(t).includes('impressao ou recorte'))&&caminho.passos.length&&!caminho.passos.some(x=>x==='impressao'||['recorte','cartela','contorno','meio-corte','corte-total'].includes(x))&&!caminho.paralelo;
  const escolhaVinil=decidir?'<div class="fx-row"><b>Como produzir o vinil?</b>'+btn('Imprimir','opcao-vinil','impressao','fx-soft')+btn('Recortar','opcao-vinil','recorte','fx-soft')+'</div>':'';
  const processo=p.id?'<p>'+h(p.etapas.map(e=>e.nome).join(' → '))+'</p>'+((ui.ctx.pcp&&rota==='roteiro')?btn('Usar '+p.nome,'usar-modelo209',p.id,'fx-primary').replace('data-fx=', 'data-item="'+h(i.id)+'" data-os="'+h(caminho.osId)+'" data-fx='):''):'';
- return seletor+'<div class="cp209-match">'+barra(f.grupo,tag((v.id?'Mubi · ':'Seleção manual · ')+ref209(f),'mint'))+fichaTecnica209(f,true)+escolhaVinil+processo+'</div>';
+ return seletor+'<details data-manter211="ficha" class="pl211-tec"><summary>Ficha técnica · '+h(f.grupo)+' '+tag((v.id?'Mubi · ':'Seleção manual · ')+ref209(f),'mint')+'</summary>'+fichaTecnica209({...f,revisar:''},true)+'</details>'+escolhaVinil+processo;
 }
 function aplicarReferencia209(item,id){
  const s=ui.s,x=by(s.produtos209,id);
@@ -2605,7 +3334,7 @@ function aplicarReferencia209(item,id){
 const itensDoPedido209=(o,itens)=>options(itens.map(x=>({...x,nome:(o.itens.findIndex(i=>i.id===x.id)+1)+' · '+x.qtd+' un. · '+(resumo209(x.contexto||{})||x.nome)})),escolha);
 function previaPedido209(p){
  const i=by(p.itens,escolha).id?by(p.itens,escolha):p.itens[0];escolha=i.id;
- return (p.itens.length>1?campo('Item da O.S.','<select data-item>'+itensDoPedido209(p,p.itens)+'</select>'):'')+planejarCaminho(p,i);
+ return planejarCaminho(p,i);
 }
 
 const grupos209=[
@@ -3316,6 +4045,19 @@ async function sair(){
  raiz.hidden=true;modo='';credencial='';
 }
 async function acao(op,id,el){
+ if(op==='pendentes211')return abrirPendentes211(id,el);
+ if((op==='pend-roteiro211'||op==='pend-quadro211')&&podePainel211(ui.s,ui.ctx)&&by(ui.s.os,id).id){
+  filtro='';filaSetor='';marcado='';return abrir(op==='pend-roteiro211'?'roteiro':'quadro',id);
+ }
+ if(op==='colunas211')return configurarColunas211();
+ if(op==='farol211'&&!ui.ctx.posto&&(ui.ctx.pcp||ui.ctx.gestao)){
+  filtro='';filaSetor='';marcado='';recorte211=id;return abrir('carteira');
+ }
+ if(op==='passo211'){
+  const seletor=conteudo.querySelector('[data-order]'),pos=seletor?.selectedIndex+Number(id);
+  if(seletor?.options[pos]){seletor.selectedIndex=pos;seletor.dispatchEvent(new Event('change',{bubbles:true}))}
+  return;
+ }
  if(op==='preset210')return aplicarKit210(id);
  if(op==='pular210')return [...raiz.querySelectorAll('[data-destino],[data-planejamento]')].find(n=>(n.dataset.destino||n.dataset.planejamento)===id)?.scrollIntoView({block:'nearest',inline:'start'});
  if(op==='abrir-area210'&&ui.s.oficina210&&by(ui.s.oficina210,id).id){filaSetor=id;filtro='';marcado='';return abrir('carteira')}
@@ -3398,6 +4140,8 @@ async function acao(op,id,el){
  if(op==='reenviar'&&fila.length)return executar(fila[0]);
  const {s}=ui,t=by(s.tarefas,id);
  if(op==='tarefa'){if(rota!=='pranchas')ramo=rota;return abrir('tarefa',t.osId,id)}
+ if(op==='layout211')return verLayout211(id);
+ if(op==='referencia211')return verLayout211(id,el.dataset.origem);
  if(op==='jpg')return abrir('pranchas',osId,id);
  if(op==='retrabalho'){
   return modal('<h2>Isolar para retrabalho</h2><p>'+h(t.nome)+' · '+h(t.lote||'Lote de '+t.qtd)+' · O PCP vai avaliar a causa.</p>'+
@@ -3592,8 +4336,8 @@ setInterval(async()=>{
   if(r.ctx.id!==uid){limpar();return}
   const mudou=r.s.versao>ui.s.versao;
   const revogou=ui.ctx.pcp!==r.ctx.pcp||ui.ctx.gestao!==r.ctx.gestao||ui.ctx.aprova!==r.ctx.aprova||JSON.stringify(ui.ctx.escopo)!==JSON.stringify(r.ctx.escopo)||ui.s.tarefas.some(t=>!r.s.tarefas.some(x=>x.id===t.id))||ui.s.pranchas.some(p=>!r.s.pranchas.some(x=>x.id===p.id&&x.versao===p.versao));
-  if(rota==='central'&&atualizarTV208(r)){if(mudou)avisarRevisao();return}
-  if(!revogou&&(arrastando||raiz.querySelector('dialog').open)){if(mudou)avisarRevisao();return}
+  if((rota==='central'||rota==='metricas')&&atualizarTV208(r)){if(mudou)avisarRevisao();return}
+  if(!revogou&&(arrastando||raiz.querySelector('dialog').open||document.querySelector('dialog.fx-jpg.jp-view[open]'))){if(mudou)avisarRevisao();return}
   if(revogou||modo==='posto'||(!previa.length&&['quadro','carteira','metricas','setores'].includes(rota))){
    if(!mudou&&!revogou&&(!['quadro','metricas','tarefa'].includes(rota)||raiz.querySelector('dialog').open))return;
    if(revogou)fechar();
