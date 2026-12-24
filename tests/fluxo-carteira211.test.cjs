@@ -7,7 +7,7 @@ const src=fs.readFileSync(require.resolve('../fluxo-pcp.js'),'utf8');
 vm.runInNewContext(src.replace(/\}\)\(\);\s*$/, 'Object.assign(globalThis,{contar211,farol211,ordenar211,correntes211,cartaoDisponivel211,seletor211,ui,nova});})();'),f);
 const agora=Date.parse('2027-02-17T01:30:00Z'),ctx={agora,pcp:true};
 const s={os:[{id:'quadro',numero:'99',itens:[]}],piloto:true,oficina210:[],produtos209:true,fontes:{carteira211:{
- em:agora,numeros:['21','3','164','100'],prazosEm:agora,prazos:{21:'2027-02-17',3:'2027-02-16',164:'2027-02-15',100:''}}}};
+ em:agora,situacoes:{21:'PENDENTE',3:'PAUSADO',164:'PRODUCAO',100:'CONCLUIDO'},numeros:['21','3','164','100'],prazosEm:agora,prazos:{21:'2027-02-17',3:'2027-02-16',164:'2027-02-15',100:''}}}};
 const c=f.contar211(s,agora);
 test('O total já contém hoje, atrasadas, futuras e sem data. A virada é de Brasília',()=>{
  A.equal(c.total,4);A.equal(c.hoje,1);A.equal(c.atrasadas,1);A.equal(c.sem,1);

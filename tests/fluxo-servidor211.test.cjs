@@ -52,11 +52,29 @@ proj('chaves inválidas não contaminam os números de uma carteira válida',asy
   A.equal(e.run('prazosCarteira211('+JSON.stringify({remotas:[{numero:'901'},{numero}]})+',"teste")'),null);
  }
 });
-proj('o coletor não soma duas vezes uma O.S. em transição e mantém as quatro situações',async()=>{
+proj('situações válidas são preservadas para distinguir atrasos das ordens concluídas',async()=>{
+ const e=await novoERP();
+ e.run('erpGet=async u=>({PRODUCAO:[{numero:901,data_entrega:"2028-02-29"}],PENDENTE:[{numero:902}],PAUSADO:[{numero:903}],CONCLUIDO:[{numero:904,data_entrega:"2028-02-26"}]})[new URL(u).searchParams.get("status")]');
+ const r=structuredClone(await e.run('buscarCarteira("https://teste.invalid","demo",{},"2028-03-01").then(c=>prazosCarteira211(c,"'+iso()+'"))'));
+ A.deepEqual(r,{...datas({901:'2028-02-29',902:'',903:'',904:'2028-02-26'}),situacoes:{901:'PRODUCAO',902:'PENDENTE',903:'PAUSADO',904:'CONCLUIDO'}});
+});
+proj('com situação inválida ou ausente, o mapa parcial de situações não é publicado',async()=>{
+ for (const statusCarteira of [undefined,'FORA',null,'__proto__']){
+  const r=await projetar([{numero:'901',statusCarteira:'CONCLUIDO'},{numero:'902',statusCarteira}]);
+  A.deepEqual(r,datas({901:'',902:''}));
+ }
+});
+proj('a mesma ordem repetida no mesmo status não cria ambiguidade',async()=>{
+ const e=await novoERP();
+ e.run('erpGet=async u=>new URL(u).searchParams.get("status")==="PENDENTE"?[{numero:901},{numero:901}]:[]');
+ const r=structuredClone(await e.run('buscarCarteira("https://teste.invalid","demo",{},"2028-03-01").then(c=>prazosCarteira211(c,"'+iso()+'"))'));
+ A.deepEqual(r,{...datas({901:''}),situacoes:{901:'PENDENTE'}});
+});
+proj('em transição, não duplica a ordem nem assume se o prazo vencido é um atraso',async()=>{
  const e=await novoERP();
  e.run('erpGet=async u=>({PRODUCAO:[{numero:901,data_entrega:"2028-02-29"}],PENDENTE:[{numero:902}],PAUSADO:[{numero:903}],CONCLUIDO:[{numero:901},{numero:904}]})[new URL(u).searchParams.get("status")]');
  const r=structuredClone(await e.run('buscarCarteira("https://teste.invalid","demo",{},"2028-03-01").then(c=>prazosCarteira211(c,"'+iso()+'"))'));
- A.deepEqual(r,datas({901:'2028-02-29',902:'',903:'',904:''}));
+ A.deepEqual(r,{...datas({901:'2028-02-29',902:'',903:'',904:''}),statusAmbiguo212:true});
 });
 proj('se uma situação falhar, o coletor conserva o que recebeu mas não gera indicadores parciais',async()=>{
  const e=await novoERP();
@@ -68,7 +86,7 @@ conc('sem qualquer origem íntegra, os indicadores ficam indisponíveis',()=>{
  A.equal(ler(null,null),null);A.equal(ler(lista({}),datas({})),null);
 });
 conc('a carteira comercial sozinha fornece o total, sem inventar prazos',()=>{
- A.deepEqual(ler(lista({901:'PRODUCAO',902:'PENDENTE',903:'PAUSADO',904:'CONCLUIDO'}),null),{em:agora,numeros:['901','902','903','904'],prazos:null,prazosEm:null});
+ A.deepEqual(ler(lista({901:'PRODUCAO',902:'PENDENTE',903:'PAUSADO',904:'CONCLUIDO'}),null),{em:agora,numeros:['901','902','903','904'],prazos:null,prazosEm:null,situacoes:{901:'PRODUCAO',902:'PENDENTE',903:'PAUSADO',904:'CONCLUIDO'}});
 });
 conc('a projeção integral basta quando a fonte comercial falha',()=>{
  A.deepEqual(ler(null,datas()),{em:agora,numeros:['901','902'],prazos:datas().prazos,prazosEm:agora});
@@ -79,7 +97,7 @@ conc('preserva o instante dos prazos anteriores quando a carteira mais nova tem 
 });
 conc('mesmo tamanho, números diferentes, carteira comercial mais recente',()=>{
  const r=ler(lista({901:'PAUSADO',907:'PENDENTE'}),datas(undefined,iso(-1)));
- A.deepEqual(r,{em:agora,numeros:['901','907'],prazos:null,prazosEm:null});
+ A.deepEqual(r,{em:agora,numeros:['901','907'],prazos:null,prazosEm:null,situacoes:{901:'PAUSADO',907:'PENDENTE'}});
 });
 conc('a carteira comercial nova pode ter diminuído, sem recuperar ordens históricas',()=>{
  const r=ler(lista({902:'PRODUCAO'}),datas(undefined,iso(-120000)));
@@ -88,6 +106,41 @@ conc('a carteira comercial nova pode ter diminuído, sem recuperar ordens histó
 conc('a projeção integral mais recente substitui a lista anterior sem unir as fontes',()=>{
  const r=ler(lista({903:'PAUSADO'},iso(-1)),datas());
  A.deepEqual(r.numeros,['901','902']);A.deepEqual(r.prazos,datas().prazos);
+});
+conc('espelho legado só recebe situações de uma lista integral com as mesmas chaves',()=>{
+ const l=lista(undefined,iso(-100));
+ A.deepEqual(ler(l,datas()).situacoes,l.ordens);
+ for(const mapa of [{901:''},{901:'',903:''},{901:'',902:'',903:''}]){
+  const r=ler(l,datas(mapa));
+  A.equal(r.situacoes,undefined);A.deepEqual(r.prazos,mapa);
+ }
+ A.equal(ler(lista(undefined,iso(-7200001)),datas()).situacoes,undefined);
+});
+conc('a fonte mais recente decide a situação quando os estados mudam',()=>{
+ const novas={901:'CONCLUIDO',902:'PENDENTE'};
+ const e={...datas(),situacoes:novas};
+ A.deepEqual(ler(lista(undefined,iso(-1)),e).situacoes,novas);
+ A.deepEqual(ler(null,e).situacoes,novas);
+ A.deepEqual(ler(lista(),{...e,em:iso(-1)}).situacoes,lista().ordens);
+ A.equal(ler(lista(),e).situacoes,undefined);
+ A.deepEqual(ler(lista(novas),e).situacoes,novas);
+});
+conc('uma nova carteira integral pode substituir chaves antigas sem misturar os dois lotes',()=>{
+ const e={...datas({909:'2028-02-01'}),situacoes:{909:'CONCLUIDO'}};
+ const r=ler(lista(undefined,iso(-1)),e);
+ A.deepEqual(r.numeros,['909']);A.deepEqual(r.situacoes,e.situacoes);A.deepEqual(r.prazos,e.prazos);
+ const empate=ler(lista(),e);A.equal(empate.situacoes,undefined);A.equal(empate.prazos,null);
+});
+conc('mapas inválidos ou ambíguos não ressuscitam situações anteriores',()=>{
+ for(const situacoes of [null,{},[],{901:'PRODUCAO'},{901:'PRODUCAO',902:'PENDENTE',903:'CONCLUIDO'},
+   {901:'PRODUCAO',903:'PAUSADO'},{901:'PRODUCAO',902:'INVALIDO'}]){
+  const r=ler(lista(undefined,iso(-1)),{...datas(),situacoes});
+  A.equal(r.situacoes,undefined);A.deepEqual(r.prazos,datas().prazos);
+ }
+ const e={...datas(),statusAmbiguo212:true};
+ A.equal(ler(lista(),e).situacoes,undefined);
+ A.equal(ler(lista(undefined,iso(-1)),e).situacoes,undefined);
+ A.deepEqual(ler(lista(),{...e,em:iso(-1)}).situacoes,lista().ordens);
 });
 conc('o limite de duas horas vale para cada fonte independentemente',()=>{
  const r=ler(lista(undefined,iso(-7200000)),datas(undefined,iso(-7200001)));
@@ -242,6 +295,7 @@ proj('a sincronização completa atualiza a projeção privada sem retorná-la n
  const {resposta,metas}=await importar();
  A.equal(resposta.status,200);A.equal(resposta.carteiraCompleta,true);
  A.deepEqual(metas[chave].prazos,{'901':'2028-02-29'});
+ A.deepEqual(metas[chave].situacoes,{'901':'PRODUCAO'});
  A.ok(Number.isFinite(Date.parse(metas[chave].em)));
  A.equal(JSON.stringify(resposta).includes('2028-02-29'),false);
 });
@@ -273,4 +327,46 @@ api('o PCP salva apenas a apresentação sem persistir recálculos, dados extern
  A.equal(versao,8);A.deepEqual(quadro211,colunas);A.equal(historico.length,1);A.equal(eventos.length,1);
  for(const k of ['versao','historico','eventos','pessoas','maquinas','pedidos','equipes','veiculos','evidencias'])delete antes[k];
  A.deepEqual(resto,antes);
+});
+
+function antigas212(db){
+ const numero='901',cliente='Empresa fictícia',vendedor='Equipe',data='2027-01-01';
+ const x={numero,cliente,vendedor,data,valor:30,id:'erp-a',empresaNome:'Impresilk C. V. Ltda',tipo:'Normal',cancelada:false,
+  itens:[{produto:'Lona',modelo:'Lisa',quantidade:1,valorTotal:30}]};
+ const p={colecao:'os',id:'pcp-a',atualizado_em:'2021-01-01',apagado:false,registro:{numero,cliente,vendedor,dataEntrada:data,
+  valorTotal:30,statusERP:'PRODUCAO',origemMubisys:true,itens:[{uid:'linha',descricao:'Lona',qtde:1,pronto:false,subtotal:30}]}};
+ db.painel_cache[0].valor.push(x);db.pcp_registros.push(p);
+ return {x,p};
+}
+api('v212 revalida antiga em produção sem gravar na origem e sem expor os totais',async()=>{
+ const {db,rodar}=await ambiente();antigas212(db);
+ const antes=structuredClone(db),{s}=await rodar();
+ A.equal(s.pedidos.length,1);A.equal(s.pedidos[0].itens[0].contexto.produto,'Lona');
+ A.deepEqual(s.fontes.bloqueios212.linhas,[]);A.equal(JSON.stringify(s.pedidos).includes('subtotal'),false);
+ A.deepEqual(db,antes);
+});
+api('v212 a ordem bloqueada não é candidata e não expõe o cliente',async()=>{
+ const {db,rodar}=await ambiente();const {x}=antigas212(db);x.itens.push({...x.itens[0]});
+ const {s}=await rodar(),linhas=s.fontes.bloqueios212.linhas;
+ A.equal(s.pedidos.length,0);A.equal(linhas.length,1);A.equal(linhas[0].codigo,'itens');
+ A.deepEqual(Object.keys(linhas[0]).sort(),['codigo','motivo','numero','proximo']);
+ A.ok(!JSON.stringify(linhas).includes(x.cliente));
+});
+api('v212 repetições por número ou ID em qualquer data impedem a recuperação',async()=>{
+ for(const caso of ['pcp','numero','id']){
+  const {db,rodar}=await ambiente(),{x,p}=antigas212(db);
+  if(caso==='pcp')db.pcp_registros.push({...p,id:'outra'});
+  else db.painel_cache[0].valor.push({...x,...(caso==='numero'?{id:'outro'}:{numero:'998'})});
+  const {s}=await rodar();A.equal(s.pedidos.length,0);A.equal(s.fontes.bloqueios212.linhas[0].codigo,'duplicada');
+ }
+});
+api('v212 uma fotografia diferente não publica fila falsa nem ressuscita a antiga',async()=>{
+ const {db,rodar}=await ambiente();antigas212(db);db.painel_cache[0].atualizado_em=iso();
+ const {s}=await rodar();A.equal(s.pedidos.length,0);A.equal(s.fontes.bloqueios212,undefined);
+});
+api('v212 não reabre uma antiga se a situação do Mubi mudou',async()=>{
+ for(const status of ['CONCLUIDO','PENDENTE','PAUSADO']){
+  const {db,rodar}=await ambiente();antigas212(db);db[tabela][0].ordens['901']=status;
+  const {s}=await rodar();A.equal(s.pedidos.length,0);A.deepEqual(s.fontes.bloqueios212.linhas,[]);
+ }
 });

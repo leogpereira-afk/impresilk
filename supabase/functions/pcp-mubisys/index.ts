@@ -1048,18 +1048,23 @@ async function gravarImportadas(sb: any, remotas: any[]) {
   return { novas, atualizadas, conflitosAtualizacao, jaExistiam, total: remotas.length, semNumero, itensAtualizados, itensListaPCP, noDiario };
 }
 
-// Projeção privada da leitura integral. Só o número e o prazo recebido do ERP.
+// Projeção privada da leitura integral. Só número, prazo e situação recebidos do ERP.
 // Não reaproveitar a agenda local, a previsão calculada ou a baixa da entrega.
 function prazosCarteira211(carteira:any, em:string) {
   if (!carteira?.remotas?.length || Object.keys(carteira.falhas || {}).length) return null;
   const prazos:Record<string,string> = Object.create(null);
+  const situacoes:Record<string,string> = Object.create(null);
   for (const r of carteira.remotas) {
     const n=String(r.numero||'').trim();
     if (!/^\d{1,20}$/.test(n) || Object.hasOwn(prazos,n)) return null;
+    if (STATUS_CARTEIRA.includes(r.statusCarteira)) situacoes[n]=r.statusCarteira;
     const d=r.dataEntrega || '';
     const t=Date.parse(d+'T12:00:00Z');
     prazos[n]=/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>'1900-01-01'&&Number.isFinite(t)&&new Date(t).toISOString().slice(0,10)===d?d:'';
   }
+  // Em transição, o primeiro lote não determina se a ordem está atrasada.
+  if (carteira.statusAmbiguo212) return {em,prazos,statusAmbiguo212:true};
+  if (Object.keys(situacoes).length===carteira.remotas.length) return {em,prazos,situacoes};
   return {em,prazos};
 }
 
@@ -1094,8 +1099,13 @@ async function buscarCarteira(base: string, publicKey: string, headers: any, fim
   }
   // Uma O.S. pode aparecer em duas situações durante uma transição no ERP.
   const unicas = new Map<string, any>();
-  for (const lote of lotes) for (const o of (lote || [])) if (!unicas.has(o.numero)) unicas.set(o.numero,o);
-  return { remotas: [...unicas.values()], falhas, tempos };
+  let statusAmbiguo212=false;
+  for (const lote of lotes) for (const o of (lote || [])) {
+    const anterior=unicas.get(o.numero);
+    if (!anterior) unicas.set(o.numero,o);
+    else if (anterior.statusCarteira!==o.statusCarteira) statusAmbiguo212=true;
+  }
+  return { remotas: [...unicas.values()], falhas, tempos, statusAmbiguo212 };
 }
 async function buscarCarteiraCompleta(base: string, publicKey: string, headers: any, fim: string, prazoMs = 60000) {
   const c = await buscarCarteira(base, publicKey, headers, fim, prazoMs);

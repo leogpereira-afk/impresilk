@@ -271,3 +271,9 @@ A v211 mostra no topo do quadro e do planejamento o total de O.S. a fazer e as f
 ## D-040 · 24/12/2026 · Autorização de publicação da v211
 
 O dono autorizou no chat do PCP “pode subir a v211 completa no servidor e na tela, conferir os dados reais do mubi e liberar a reserva”. Registro por codex. Complementa D-038 e D-039. A entrega abrange pcp-mubisys e pcp-sync, a tela do fluxo, a conferência de leitura após a sincronização e a devolução da vez. Mantém os limites do piloto e as permissões. Os testes da versão e da distribuição passaram. Ver docs/planos/2026-12-24-visual-211.md.
+
+## D-041 · 24/12/2026 · Carteira, bloqueios e conferência da v212
+
+O dono autorizou no chat do PCP “pode corrigir esses dois pontos e adicionar o card das os bloqueadas com o motivo de cada uma, testar e subir a v212 completa”. Pediu também “olha essa ficha de fluxo pode ajudar como vai andar os cards associar a inteligencioa”. Registro por codex. Complementa D-038, D-039 e D-040. Aplicação em pcp-mubisys, pcp-sync e no Quadro e Central do fluxo.
+
+Separar as concluídas com prazo passado das atrasadas. Revalidar fichas antigas ainda em produção por origem e por item. Mostrar ao planejamento as O.S. bloqueadas com motivo e orientação. Usar a ficha como referência para explicar as verificações em cada cartão. Nenhuma mudança de acesso, pontuação ou condição de liberação. Nenhum avanço automático. Ver docs/planos/2026-12-24-planejamento-212.md.

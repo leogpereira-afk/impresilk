@@ -833,7 +833,8 @@ const trabalho211=[
  ['sem','Sem planejamento','Nenhum item com roteiro','M4 4h16v16H4z M4 13h5l1 3h4l1-3h5 M12 7v5 M10 10l2 2 2-2'],
  ['parcial','Roteiro parcial','Faltam itens no plano','M9 5h12 M9 12h12 M9 19h12 M2 5l2 2 3-4 M3 12h1 M3 19h1'],
  ['aguarda','Sem avanço','Roteiro sem etapa concluída','M12 3a9 9 0 1 0 .01 0 M12 7v5l4 2'],
- ['andamento','Em andamento','Já houve conclusão de etapa','M3 12h4l3-8 4 16 3-8h4']
+ ['andamento','Em andamento','Já houve conclusão de etapa','M3 12h4l3-8 4 16 3-8h4'],
+ ['bloqueadas','Bloqueadas','Fora do total a fazer','M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3 M12 14v3']
 ];
 function posicao211(s){
  const filas=new Map(),vistos=new Set(),linhas=[];
@@ -867,14 +868,43 @@ function posicao211(s){
  return ordenar211(linhas,'prazo-asc');
 }
 const podePainel211=(s,c)=>!!(s?.oficina210&&s.piloto&&!c?.posto&&(c?.pcp||c?.gestao));
+// A fila de bloqueios é só de consulta e não dá permissão para abrir uma O.S.
+const recente212=(em,agora)=>Number.isFinite(em)&&agora-em<=7200000&&em-agora<=60000;
+function bloqueadas212(s,ctx){
+ const fonte=s.fontes?.bloqueios212;
+ if(!podePainel211(s,ctx)||!Array.isArray(fonte?.linhas)||!recente212(fonte.em,ctx.agora))return null;
+ const prazos=new Map(contar211(s,ctx.agora)?.linhas.map(x=>[x.numero,x.prazo]));
+ const vistos=new Set(),linhas=[];
+ for(const l of fonte.linhas){
+  if(!l||!/^\d{1,20}$/.test(l.numero)||![l.codigo,l.motivo,l.proximo].every(v=>typeof v==='string'&&v.trim()))return null;
+  const {codigo,motivo,proximo}=l,numero=String(l.numero);
+  if(vistos.has(numero))continue;
+  vistos.add(numero);
+  linhas.push({numero,codigo,motivo,proximo,prazo:prazos.get(numero)||'',busca:normalizar([numero,motivo,proximo].join(' '))});
+ }
+ return ordenar211(linhas,'prazo-asc');
+}
+function filtroMotivos212(lista){
+ const motivos=new Map();
+ for(const {codigo,motivo} of lista){
+  const r=motivos.get(codigo)||{id:codigo,motivo,n:0};r.n++;motivos.set(codigo,r);
+ }
+ const itens=[...motivos.values()].sort((a,b)=>b.n-a.n||a.motivo.localeCompare(b.motivo,'pt-BR'));
+ return '<select data-motivo212 aria-label="Filtrar por motivo">'+options([{id:'',nome:'Todos os motivos ('+lista.length+')'},
+  ...itens.map(m=>({id:m.id,nome:m.motivo+' ('+m.n+')'}))],'')+'</select>';
+}
+function linhaBloqueada212({numero,prazo,motivo,proximo}){
+ return '<article class="pt212-item"><div><b>O.S. '+h(numero)+'</b><small>'+(prazo?'Prazo '+h(dataCurta(prazo)):'Prazo indisponível')+'</small></div>'+
+  '<div><small>Motivo</small><b>'+h(motivo)+'</b></div><div><small>Próximo passo</small>'+h(proximo)+'</div></article>';
+}
 function painelTrabalho211(s,c){
  if(!podePainel211(s,c))return '';
  if(!Array.isArray(s.pedidos))return avisoVazio('Pedidos indisponíveis. Atualize para consultar a fila de planejamento.');
  const lista=posicao211(s);
  const blocos=trabalho211.map(([id,titulo,nota,path])=>{
-  const n=id==='todas'?lista.length:lista.filter(x=>x.grupo===id).length;
+  const n=id==='bloqueadas'?bloqueadas212(s,c)?.length:id==='todas'?lista.length:lista.filter(x=>x.grupo===id).length;
   return '<button type="button" class="pt211-tile" data-fx="pendentes211" data-key="'+id+'" aria-expanded="false" aria-controls="pt211-fila">'+
-   '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg><span>'+titulo+'</span><strong>'+n+'</strong><small>'+nota+'</small></button>';
+   '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg><span>'+titulo+'</span><strong>'+(n??'–')+'</strong><small>'+(n==null?'Dados indisponíveis':nota)+'</small></button>';
  }).join('');
  return '<section class="pt211" aria-label="Serviços a fazer no PCP"><div class="pt211-total">'+blocos+'</div><div id="pt211-fila" hidden></div></section>';
 }
@@ -883,21 +913,32 @@ function abrirPendentes211(id,botao){
  if(!podePainel211(s,ctx)||!['quadro','central','carteira'].includes(rota))return;
  const bloco=botao.closest('.pt211'),area=bloco?.querySelector('#pt211-fila'),tipo=trabalho211.find(x=>x[0]===id);
  if(!area||!tipo)return;
- const lista=posicao211(s).filter(x=>id==='todas'||x.grupo===id);
  const aberto=botao.getAttribute('aria-expanded')==='true';
  for(const b of bloco.querySelectorAll('.pt211-tile'))b.setAttribute('aria-expanded','false');
  area.hidden=aberto;area.replaceChildren();if(aberto)return;
  botao.setAttribute('aria-expanded','true');
- area.innerHTML='<div class="pt211-bar"><h2>'+tipo[1]+'</h2><input type="search" aria-label="Buscar pendências" placeholder="O.S., cliente ou produto">'+ordem211('Prazo mais próximo')+
-  '<button class="fx-btn" type="button" data-recolher211>Fechar lista</button></div>'+
-  '<p class="fx-muted">Uma vez por O.S. com trabalho pendente no quadro ou disponível para planejar. O histórico e as ordens de consulta ficam em Todas as O.S.</p>'+
+ const bloqueio=id==='bloqueadas';
+ const lista=bloqueio?bloqueadas212(s,ctx):posicao211(s).filter(x=>id==='todas'||x.grupo===id);
+ const fecharLista='<button class="fx-btn" type="button" data-recolher211>Fechar lista</button>';
+ const fechar=()=>{botao.click();botao.focus()};
+ if(!lista){
+  area.innerHTML='<div class="pt211-bar"><h2>Bloqueadas</h2>'+fecharLista+'</div>'+avisoVazio('Bloqueios indisponíveis. Atualize o quadro para consultar os motivos.');
+  area.querySelector('[data-recolher211]').onclick=fechar;
+  return;
+ }
+ const filtro=bloqueio?'<input type="search" aria-label="Buscar O.S. ou motivo" placeholder="O.S. ou motivo">'+filtroMotivos212(lista):
+  '<input type="search" aria-label="Buscar pendências" placeholder="O.S., cliente ou produto">';
+ const explicacao=bloqueio?'O.S. fora do total a fazer. Confira a causa antes de planejar. Consulta de '+data(s.fontes.bloqueios212.em)+'.':
+  'Uma vez por O.S. com trabalho pendente no quadro ou disponível para planejar. O histórico e as ordens de consulta ficam em Todas as O.S.';
+ area.innerHTML='<div class="pt211-bar"><h2>'+tipo[1]+'</h2>'+filtro+ordem211('Prazo mais próximo',!bloqueio)+fecharLista+'</div>'+
+  '<p class="fx-muted">'+h(explicacao)+'</p>'+
   '<div class="pt211-list"></div><div class="fx-row fx-between"><small aria-live="polite"></small><div class="fx-row"><button class="fx-btn" type="button" data-ant211>Anterior</button><button class="fx-btn" type="button" data-prox211>Próxima</button></div></div>';
- const q=area.querySelector('input'),ordem=area.querySelector('select'),ant=area.querySelector('[data-ant211]'),prox=area.querySelector('[data-prox211]');
+ const q=area.querySelector('input'),ordem=area.querySelector('[data-ordenar211]'),motivos=area.querySelector('[data-motivo212]'),ant=area.querySelector('[data-ant211]'),prox=area.querySelector('[data-prox211]');
  const lote=10;let ini=0;
  const renderLista=()=>{
   const termos=normalizar(q.value).split(/\s+/);
-  const linhas=ordenar211(lista.filter(x=>termos.every(t=>x.busca.includes(t))),ordem.value);
-  area.querySelector('.pt211-list').innerHTML=linhas.slice(ini,ini+lote).map(({o,fora,motivo,nomes,grupo})=>{
+  const linhas=ordenar211(lista.filter(x=>(!motivos?.value||x.codigo===motivos.value)&&termos.every(t=>x.busca.includes(t))),ordem.value);
+  area.querySelector('.pt211-list').innerHTML=linhas.slice(ini,ini+lote).map(bloqueio?linhaBloqueada212:({o,fora,motivo,nomes,grupo})=>{
    const roteiro=!o.bloqueada&&!o.liberada&&(grupo==='sem'||grupo==='parcial'||grupo==='aguarda');
    const acao=fora?(ctx.pcp?btn('Iniciar planejamento','os.abrir',o.id,'fx-soft'):btn('Ver caminhos','prever-caminho',o.id,'fx-soft')):
     btn(roteiro?'Ver roteiro':'Ver quadro',roteiro?'pend-roteiro211':'pend-quadro211',o.id,'fx-soft');
@@ -909,30 +950,37 @@ function abrirPendentes211(id,botao){
   ant.hidden=prox.hidden=linhas.length<=lote;
  };
  q.oninput=ordem.onchange=()=>{ini=0;renderLista()};
+ if(motivos)motivos.onchange=ordem.onchange;
  ant.onclick=prox.onclick=e=>{ini+=e.currentTarget===ant?-lote:lote;renderLista();area.scrollIntoView({block:'start'})};
- area.querySelector('[data-recolher211]').onclick=()=>{botao.click();botao.focus()};
+ area.querySelector('[data-recolher211]').onclick=fechar;
  renderLista();
 }
 
 function contar211(s,agora){
  const c=s.fontes?.carteira211;
- if(!c||!Array.isArray(c.numeros)||!c.numeros.length||!Number.isFinite(c.em)||agora-c.em>7200000)return null;
+ if(!c||!Array.isArray(c.numeros)||!c.numeros.length||!recente212(c.em,agora))return null;
  const hoje=new Date(agora-10800000).toISOString().slice(0,10);
- const datas=c.prazos&&Number.isFinite(c.prazosEm)&&agora-c.prazosEm<=7200000?c.prazos:null;
- const linhas=c.numeros.map(numero=>{
+ const numeros=[...new Set(c.numeros.map(String))];
+ const valida=d=>d===''||typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>'1900-01-01'&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+ const datas=c.prazos&&recente212(c.prazosEm,agora)&&numeros.every(n=>valida(c.prazos[n]))?c.prazos:null;
+ const situacoes=datas&&numeros.every(n=>['PRODUCAO','CONCLUIDO','PENDENTE','PAUSADO'].includes(c.situacoes?.[n]))?c.situacoes:null;
+ const linhas=numeros.map(numero=>{
   const prazo=datas?.[numero]||'';
-  return {numero,prazo,faixa:!prazo?'sem':prazo<hoje?'atrasadas':prazo===hoje?'hoje':'depois'};
+  // Conclusão de produção mantém a O.S. na carteira, mas fora do atraso.
+  const vencida=!situacoes?'aguardando':situacoes[numero]==='CONCLUIDO'?'concluidas':'atrasadas';
+  return {numero,prazo,faixa:!prazo?'sem':prazo<hoje?vencida:prazo===hoje?'hoje':'depois'};
  });
  const quantas=k=>linhas.filter(l=>l.faixa===k).length;
  return {linhas,em:c.em,prazosEm:datas?c.prazosEm:null,total:linhas.length,
-  hoje:datas?quantas('hoje'):null,atrasadas:datas?quantas('atrasadas'):null,sem:datas?quantas('sem'):null};
+  hoje:datas?quantas('hoje'):null,atrasadas:situacoes?quantas('atrasadas'):null,
+  concluidas:situacoes?quantas('concluidas'):null,sem:datas?quantas('sem'):null};
 }
 let recorte211='';
 function farol211(s,ctx){
  if(!s.oficina210||!s.piloto||ctx.posto||!(ctx.pcp||ctx.gestao))return '';
  const r=contar211(s,ctx.agora);
  if(!r)return '<div class="os211-sem">Carteira do Mubi indisponível</div>';
- const botao=(k,t,v)=>'<button type="button" data-fx="farol211" data-key="'+k+'" title="'+h(v==null?'Prazos aguardando sincronização':t+' · Mubi · '+data(k?r.prazosEm:r.em))+'" '+(v==null?'disabled':'')+'><strong>'+(v??'–')+'</strong><span>'+t+'</span></button>';
+ const botao=(k,t,v)=>'<button type="button" data-fx="farol211" data-key="'+k+'" title="'+h(v==null?'Aguardando prazos e situações do Mubi':t+' · Mubi · '+data(k?r.prazosEm:r.em))+'" '+(v==null?'disabled':'')+'><strong>'+(v??'–')+'</strong><span>'+t+'</span></button>';
  return '<div class="os211-farol" role="group" aria-label="Carteira do Mubi">'+botao('','O.S. no Mubi',r.total)+botao('hoje','Hoje',r.hoje)+botao('atrasadas','Atrasadas',r.atrasadas)+'</div>';
 }
 function seletor211(s,ctx){
@@ -959,8 +1007,8 @@ function ordenar211(lista,ordem){
   return campo==='cliente'?String(a.cliente||'').localeCompare(String(b.cliente||''),'pt-BR')*sinal||numero211(a,b):numero211(a,b)*sinal;
  });
 }
-function ordem211(padrao){
- return '<select aria-label="Ordenar O.S." data-ordenar211><option value="">'+padrao+'</option><option value="numero-desc">O.S. ↓ Maior número</option><option value="numero-asc">O.S. ↑ Menor número</option><option value="prazo-asc">Prazo ↑ Mais próximo</option><option value="prazo-desc">Prazo ↓ Mais distante</option><option value="cliente-asc">Cliente · A a Z</option><option value="cliente-desc">Cliente · Z a A</option></select>';
+function ordem211(padrao,comCliente=true){
+ return '<select aria-label="Ordenar O.S." data-ordenar211><option value="">'+padrao+'</option><option value="numero-desc">O.S. ↓ Maior número</option><option value="numero-asc">O.S. ↑ Menor número</option><option value="prazo-asc">Prazo ↑ Mais próximo</option><option value="prazo-desc">Prazo ↓ Mais distante</option>'+(comCliente?'<option value="cliente-asc">Cliente · A a Z</option><option value="cliente-desc">Cliente · Z a A</option>':'')+'</select>';
 }
 function correntes211(linhas,resumo){
  if(!resumo)return linhas.filter(o=>o.origem!=='consulta'&&!o.encerrada);
@@ -1158,6 +1206,63 @@ function verLayout211(id,origem=''){
   dlg.prepend(titulo);
  }
 }
+// Referência de leitura. Usa só sinais já disponíveis no cartão, sem inferir uma aprovação.
+function etapaFicha212(t){
+ const setor=t.setorId,area=alvo210(t),acao=normalizar(t.nome);
+ const campo=setor==='instalacao'||t.grupo==='Instalação'||setor==='programacao';
+ if(area==='conferencia'||campo&&(t.conferencia||acao==='conferir instalacao'))
+  return 'Compare o resultado com o layout. Confira fotos, aceite ou ressalvas e eventual retorno.';
+ if(t.conferencia)return 'Compare a peça com a revisão aprovada. Confira quantidade, acabamento, volumes e destino.';
+ if(setor==='programacao'||campo&&/^(programar instalacao|liberar saida|programar saida|saida de equipe|saida da equipe)\b/.test(acao))
+  return 'Confirme horário, endereço e acesso com o cliente. Confira equipe, veículo, carga, ferramentas e liberação da saída.';
+ if(campo)return 'Confira o layout de instalação, a superfície, a fixação prevista, o acesso e as autorizações aplicáveis.';
+ if(setor==='triagem'&&(t.saida==='retirada'||acao==='aguardar retirada pelo cliente'))return 'Confira item, volumes e identificação de quem retira. Verifique o comprovante da retirada.';
+ if(setor==='entrega')return 'Confira volumes, destino e comprovante de entrega ao cliente.';
+ if(setor==='compras')return 'Compare material e quantidade do pedido com o estoque e o prazo do fornecedor.';
+ if(setor==='recebimento')return 'Compare o material recebido, a quantidade e eventuais avarias com o pedido.';
+ if(setor==='eletrica'||t.operacao209==='teste-eletrico'&&area==='letras')
+  return 'Confira a iluminação prevista da placa e das letras separadamente. Verifique os testes antes e depois do fechamento.';
+ if(setor==='acm')return 'Confira a espessura da chapa, cor, dobras, juntas e fixação previstas no projeto.';
+ if(setor==='externo')return 'Confira as bordas, a proteção e o acabamento especificado para a peça.';
+ switch(area){
+  case 'comercial':return 'Confira produto, modelo, quantidades, medidas, prazo e destino do pedido.';
+  case 'projetos':case 'arte':case 'design':return 'Compare medidas, unidades e arte com o pedido. Confira a revisão do layout e o setor de destino.';
+  case 'pcp':return 'Confira roteiro por item, materiais, recursos, prazo e destino final.';
+  case 'suprimentos':case 'estoque':return 'Confira materiais, quantidades e reservas da O.S. Para saída externa, revise ferramentas e fixadores.';
+  case 'expedicao':return 'Confira peças, proteção, volumes numerados, acessórios e destino da carga.';
+  case 'impressao':case 'recorte':
+   return setor==='recorte'||t.usoRecurso==='recorte'||/^(recortar|meio-corte|separar as cartelas)\b/.test(acao)?
+    'Compare o contorno e o tipo de corte com a arte. Confira quantidade e separação das peças.':
+    'Compare o layout de produção com o item. Confira revisão, medidas, material, cor e quantidade.';
+  case 'acabamento':return 'Confira medidas finais, bordas, proteção e acabamento conforme a ficha de produção.';
+  case 'router':return 'Compare o plano de corte com material, espessura, medidas e quantidade de peças.';
+  case 'uv':return 'Confira a arte de personalização, a posição na peça, o material e a quantidade.';
+  case 'corpo':return 'Confira material, profundidade, laterais e união das peças de cada letra.';
+  case 'montagem-letras':return 'Confira letras e quantidades por grupo, face, fundo, laterais, acabamento e gabarito de fixação.';
+  case 'letras':return 'Compare os componentes com o projeto. Confira encaixe, acabamento e fixação do conjunto.';
+  case 'portas':return 'Confira encaixe, alinhamento e ferragens previstas para o conjunto.';
+  case 'pintura':return 'Compare o tipo de tinta e a cor com a amostra. Confira cobertura e secagem.';
+  case 'acrilicos':return 'Confira espessura, cor, transparência e acabamento das bordas.';
+  case 'serralheria':return 'Compare perfis, medidas, suportes e pontos de fixação com o projeto.';
+  default:return 'Confira o item da O.S., as medidas, a quantidade e o destino da peça.';
+ }
+}
+function ficha212(t){
+ const motivo=String(t.motivo||'');
+ let foco='';
+ if(t.estado==='retrabalho'||t.refazer||t.revisar||t.corrigido)foco='Identifique a peça e o motivo da correção. Confira o resultado da reinspeção.';
+ else if(t.estado==='espera'){
+  if(motivo==='Aguarda JPG aprovado para este posto'||t.estadoPrancha==='Aguardando aprovação'||t.estadoPrancha==='Falta prancha')
+   foco='Confira a revisão do JPG e a aprovação para este posto.';
+  else if(motivo.startsWith('Falta material de ')||t.faltasPlano)foco='Confira a quantidade separada pelo almoxarifado.';
+  else if(motivo==='Programar e liberar a saída')foco='Confirme agenda, equipe, veículo e liberação da saída.';
+  else if(motivo.startsWith('Aguarda '))foco='Confira a pendência da etapa anterior.';
+  else if(motivo==='Aguardando liberação pelo PCP'||motivo==='PCP deve liberar o roteiro')foco='Confira a liberação com o PCP.';
+  else if(motivo==='Máquina indisponível'||motivo==='Escolher uma máquina compatível'||t.maquinaPlanejadaId)
+   foco='Confira a disponibilidade da máquina e a habilitação do operador.';
+ }
+ return '<details class="fx-ficha212"><summary>O que conferir</summary>'+(foco?'<p>'+h(foco)+'</p>':'')+'<p>'+h(etapaFicha212(t))+'</p></details>';
+}
 function cartao(t,posto=false){
  const {s}=ui,lim=s.limites?.[t.setorId],stale=lim&&t.tempo.espera>lim*3600000;
  const imagens=layouts211(s,ui.ctx,t);
@@ -1176,7 +1281,8 @@ function cartao(t,posto=false){
  (t.motivo?'<p class="fx-reason">'+h(t.motivo)+'</p>':'')+
  (avanca?'<div class="fx-aprovacao">→ '+h(proxima(t))+'</div>':'')+
  '<div class="fx-row fx-between fx-clock">'+(t.tempo.inicio!=null?'<span>No setor há '+tempo(t.tempo.setor)+'</span>':'<span>Sem entrada</span>')+
- (t.tempo.espera||t.estado==='espera'?tag('Espera há '+tempo(t.tempo.espera),stale?'red':'gold'):(t.modelo209?'<span>'+imagens.length+' JPG</span>':''))+'</div></button>'+botaoLayout211(t,imagens)+acoes+'</div>';
+ (t.tempo.espera||t.estado==='espera'?tag('Espera há '+tempo(t.tempo.espera),stale?'red':'gold'):(t.modelo209?'<span>'+imagens.length+' JPG</span>':''))+'</div></button>'+botaoLayout211(t,imagens)+
+ ((posto||rota==='quadro'||rota==='carteira')?ficha212(t):'')+acoes+'</div>';
  return t.modelo209||t.estado209?aplicarModelo209(corpo209,t,t.modelo209,t.estado209):corpo209;
 }
 function quadro(ts,o){
@@ -1310,7 +1416,8 @@ function consultar210(el,s,ctx){
  if(!s.oficina210||!s.piloto||ctx.posto||!(ctx.gestao||ctx.pcp))return;
  const cab=el.querySelector('[data-carteira210]');if(!cab)return;
  const resumo=contar211(s,ctx.agora);
- const escopos=[['',resumo?'Todas no Mubi':'Visíveis no PCP'],...(resumo?.prazosEm?[['hoje','Para hoje'],['atrasadas','Atrasadas'],['depois','Próximos dias'],['sem','Sem prazo']]:[]),['quadro','No quadro'],['planejar','A planejar'],['consulta','Só consulta'],['arquivo','Pesquisar histórico']];
+ const vencidas=resumo?.atrasadas!=null?[['atrasadas','Atrasadas'],['concluidas','Concluídas com prazo vencido']]:[];
+ const escopos=[['',resumo?'Todas no Mubi':'Visíveis no PCP'],...(resumo?.prazosEm?[['hoje','Para hoje'],...vencidas,['depois','Próximos dias'],['sem','Sem prazo']]:[]),['quadro','No quadro'],['planejar','A planejar'],['consulta','Só consulta'],['arquivo','Pesquisar histórico']];
  cab.innerHTML='<div class="v210-busca"><h2>Carteira de O.S.</h2><input data-busca210 aria-label="Buscar O.S., cliente ou produto" type="search" placeholder="O.S., cliente ou produto"><select aria-label="Filtrar carteira" data-est210>'+options(escopos.map(([id,nome])=>({id,nome})),recorte211)+'</select>'+ordem211('Ordem da carteira')+'</div><div data-aviso210 aria-live="polite"></div><div data-result210></div>';
  recorte211='';
  const busca=cab.querySelector('[data-busca210]'),f=cab.querySelector('[data-est210]'),av=cab.querySelector('[data-aviso210]'),dest=cab.querySelector('[data-result210]'),ordem=cab.querySelector('[data-ordenar211]');
@@ -1326,9 +1433,9 @@ function consultar210(el,s,ctx){
   if(pronta)av.textContent=f.value==='arquivo'?'Histórico completo, incluindo encerradas e canceladas. Datas de cadastro e prazos são distintos.':
    f.value==='quadro'||f.value==='planejar'?'Recorte do PCP · '+data(s.fontes.em):
    !resumo?'Somente as ordens do PCP estão disponíveis. Atualize para consultar o total do Mubi.':
-   'Mubi · '+data(resumo.em)+(resumo.prazosEm?' · Prazos de '+data(resumo.prazosEm)+(resumo.sem?' · '+resumo.sem+' sem prazo':''):' · Aguardando sincronização dos prazos')+' · Hoje e atrasadas já fazem parte do total.';
+   'Mubi · '+data(resumo.em)+(resumo.prazosEm?' · Prazos de '+data(resumo.prazosEm)+(resumo.sem?' · '+resumo.sem+' sem prazo':''):' · Aguardando sincronização dos prazos')+(resumo.atrasadas!=null?' · As concluídas com prazo vencido ficam no total, fora das atrasadas.':resumo.prazosEm?' · Aguardando situações do Mubi para calcular os atrasos.':'');
   const html=lista.map(o=>{
-   const estado=o.encerrada?'Encerrada':o.cancelada?'Cancelada ou a conferir':o.bloqueada?'Origem em revisão':etiqueta[o.origem];
+   const estado=o.faixa==='concluidas'?'Produção concluída':o.encerrada?'Encerrada':o.cancelada?'Cancelada ou a conferir':o.bloqueada?'Origem em revisão':etiqueta[o.origem];
    const acao=o.origem==='quadro'?btn('Ver quadro','central.os',o.id,'fx-soft'):o.origem==='planejar'&&!o.bloqueada?(ctx.pcp?btn('Planejar','os.abrir',o.id,'fx-primary'):btn('Ver caminhos','prever-caminho',o.id,'fx-soft')):'';
    const prazo=o.prazo?tag('Prazo '+dataCurta(o.prazo),o.faixa==='atrasadas'?'red':o.faixa==='hoje'?'gold':'gray'):'';
    return '<article><div><b>O.S. '+h(o.numero||'sem número')+' · '+h(o.cliente||'Sem cliente informado')+'</b><small>'+h([o.tipo,o.data&&'Cadastro '+dataCurta(o.data),...o.produtos].filter(Boolean).join(' · '))+'</small></div><div class="fx-row">'+prazo+tag(estado,o.bloqueada?'gold':o.origem==='quadro'?'mint':o.origem==='planejar'?'blue':'gray')+acao+'</div></article>';

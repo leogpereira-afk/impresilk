@@ -1,3 +1,4 @@
+import {fila212} from './fila212.mjs';
 import {catalogo,organizacao210} from './estrutura.mjs';
 // Adaptador privado do piloto. Não altera fichas de origem, estoque ou ERP.
 import {exigir,vazio,perfil,recalcular,aplicar,visao} from './fluxo.mjs';
@@ -108,7 +109,7 @@ export function maquinasPiloto(ativos,patrimonio){
   return [{...a,uso}];
  });
 }
-async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamento){
+async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamento,op){
  // Vínculos de origem validados no piloto por ID, nunca um número ou nome aproximado.
  const escopo=fontes[s.empresa]||{};
  const ids=Object.keys(escopo.ordens||{});
@@ -136,6 +137,20 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamen
  if(piloto)exigir(fonte?.em&&Array.isArray(fonte.ordens),'A carteira do Mubi está indisponível ou sem atualização há mais de duas horas. Tente atualizar novamente.',503);
  const rows=piloto?fonte.ordens:fonte;
  s.pedidos=rows.map(r=>ficha(r,s.empresa));
+ s.fontes=piloto?{em:Date.parse(fonte.em),ordens:rows.length,origem:produtos209?'PCP / Mubi · por produto e modelo':'PCP / Mubi · adesivos e lonas, um item'}:{em:agora,ordens:rows.length,esperadas:ids.length,origem:'PCP / Mubi • ordens validadas para o piloto'};
+ // Antes de recalcular os tempos, revalidar também as antigas já no quadro.
+ // Um posto só pode ter uma origem revalidada. Não recebe a carteira e a fila.
+ const ampla=planejamento&&['ler','executar'].includes(op);
+ if(piloto&&produtos209&&(ampla||s.os.some(o=>!s.pedidos.some(p=>p.id===o.origemId)))){
+  const carteira=await lerPainel211(sb,agora);
+  if(ampla&&carteira)s.fontes.carteira211=carteira;
+  const fila=await fila212(sb,s,carteira,agora,ampla).catch(()=>null);
+  if(fila){
+   for(const origem of fila.recuperadas)s.pedidos.push(ficha(origem,s.empresa));
+   s.fontes.ordens=s.pedidos.length;
+   if(ampla)s.fontes.bloqueios212={em:fila.em,linhas:fila.linhas};
+  }
+ }
  s.evidencias=[];
  for(const o of s.os){
   const p=s.pedidos.find(p=>p.id===o.origemId);
@@ -151,7 +166,6 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamen
    if(existe)s.evidencias.push({id:e.id,tipo:e.tipo,nome:e.tipo+' · '+e.visitaId,osId:o.id,visitaId:e.visitaId});
   }
  }
- s.fontes=piloto?{em:Date.parse(fonte.em),ordens:rows.length,origem:produtos209?'PCP / Mubi · por produto e modelo':'PCP / Mubi · adesivos e lonas, um item'}:{em:agora,ordens:rows.length,esperadas:ids.length,origem:'PCP / Mubi • ordens validadas para o piloto'};
  recalcular(s,agora);
 }
 export function contaPessoal(cracha,papeis,contas,agora){
@@ -229,15 +243,31 @@ export function ordensMubi210(cache,em){
 export function painelMubi211(carteira,espelho,agora){
  const recente=em=>Number.isFinite(Date.parse(em))&&agora>=Date.parse(em)-60000&&agora-Date.parse(em)<=7200000;
  const valido=a=>a&&typeof a==='object'&&!Array.isArray(a)&&Object.keys(a).length>0&&Object.keys(a).every(n=>/^\d{1,20}$/.test(n));
- const temLista=recente(carteira?.em)&&valido(carteira?.ordens)&&Object.values(carteira.ordens).every(x=>['PRODUCAO','CONCLUIDO','PAUSADO','PENDENTE'].includes(x));
+ const situacoesValidas=a=>valido(a)&&Object.values(a).every(x=>['PRODUCAO','CONCLUIDO','PAUSADO','PENDENTE'].includes(x));
+ const mesmasOrdens=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(n=>Object.hasOwn(b,n));
+ const temLista=recente(carteira?.em)&&situacoesValidas(carteira?.ordens);
  const prazoValido=d=>d===''||typeof d==='string'&&d>'1900-01-01'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
  const temDatas=recente(espelho?.em)&&valido(espelho?.prazos)&&Object.values(espelho.prazos).every(prazoValido);
  if(!temLista&&!temDatas)return null;
- const maisNovo=temDatas&&(!temLista||Date.parse(espelho.em)>Date.parse(carteira.em));
- const numeros=Object.keys(maisNovo?espelho.prazos:carteira.ordens);
- const iguais=temDatas&&numeros.length===Object.keys(espelho.prazos).length&&numeros.every(n=>Object.hasOwn(espelho.prazos,n));
- return {em:Date.parse(maisNovo?espelho.em:carteira.em),numeros,
-  prazos:iguais?espelho.prazos:null,prazosEm:iguais?Date.parse(espelho.em):null};
+ const comercialEm=temLista?Date.parse(carteira.em):-Infinity,espelhoEm=temDatas?Date.parse(espelho.em):-Infinity;
+ const numeracao=espelhoEm>comercialEm?espelho.prazos:carteira.ordens;
+ const numeros=Object.keys(numeracao);
+ const coincidem=temLista&&temDatas&&mesmasOrdens(carteira.ordens,espelho.prazos);
+ const comPrazos=temDatas&&(espelhoEm>comercialEm||coincidem);
+ // Os lotes são indivisíveis. Nunca completar um mapa parcial com a situação de outra consulta.
+ let situacoes;
+ if(comercialEm>espelhoEm)situacoes=carteira.ordens;
+ else if(!espelho.statusAmbiguo212){
+  if(!Object.hasOwn(espelho,'situacoes')){
+   // A v211 gravava apenas os prazos. Só aproveitar a lista comercial se forem as mesmas O.S.
+   if(coincidem)situacoes=carteira.ordens;
+  }else if(situacoesValidas(espelho.situacoes)&&mesmasOrdens(espelho.prazos,espelho.situacoes)){
+   const acordo=coincidem&&numeros.every(n=>espelho.situacoes[n]===carteira.ordens[n]);
+   if(espelhoEm>comercialEm||acordo)situacoes=espelho.situacoes;
+  }
+ }
+ return {em:Math.max(comercialEm,espelhoEm),numeros,
+  prazos:comPrazos?espelho.prazos:null,prazosEm:comPrazos?espelhoEm:null,...(situacoes?{situacoes}:{})};
 }
 async function lerPainel211(sb,agora){
  // Cada integração pode estar em atualização. Uma falha não bloqueia o trabalho.
@@ -273,7 +303,7 @@ export async function atenderFluxo(b,dep){
    .sort((a,b)=>a.ordem-b.ordem).map(({id,nome,grupo,tipo,descricao,cor,icone,apelido})=>
     ({id,nome,area:grupo,tipo:tipo==='fila'?'Fila':'Setor',descricao,cor,icone,apelido}))};
  }
- await carregar(s,dep,agora,!auth.terminal&&['admin','pcp'].includes(auth.user?.papel));
+ await carregar(s,dep,agora,!auth.terminal&&['admin','pcp'].includes(auth.user?.papel),b.op);
  const ctx=perfil(s,auth.user,agora,auth.terminal);
  if(b.op==='carteira210'){
   exigir(dep.piloto&&dep.produtos209&&!auth.terminal&&!ctx.posto&&(ctx.pcp||ctx.gestao),'Entre com a conta pessoal de planejamento ou gestão.',403);
@@ -289,10 +319,7 @@ export async function atenderFluxo(b,dep){
   return {em:s.fontes.em,versao:s.versao,ordens};
  }
  if(dep.piloto&&dep.produtos209&&!auth.terminal&&(ctx.pcp||ctx.gestao)){
-  const [catalogo209,carteira211]=await Promise.all([sb.rpc('pcp_fluxo_catalogo209'),
-   !ctx.posto&&['ler','executar'].includes(b.op)?lerPainel211(sb,agora):null]);
-  if(carteira211)s.fontes.carteira211=carteira211;
-  const base=linha(catalogo209);
+  const base=linha(await sb.rpc('pcp_fluxo_catalogo209'));
   exigir(Array.isArray(base)&&base.length>0,'Não foi possível carregar o catálogo privado. Atualize o quadro.',503);
   s.baseProdutos209=base;
  }
