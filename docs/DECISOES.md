@@ -281,3 +281,7 @@ Separar as concluídas com prazo passado das atrasadas. Revalidar fichas antigas
 ## D-042 · 24/12/2026 · Liberação por produto e roteiro da v213
 
 O dono autorizou no chat do PCP “pode fazer essa inteligencia de liberação por produto usando a ficha pra ele ja saber por quais setores o card vai passar e o que falta pra avançar, testar e subir a v213 completa”. Registro por codex. Complementa D-041. Aplicação em pcp-sync, prévia por item, Quadro e carteira. Usar a ficha ativa para orientar o caminho e explicar as pendências do cartão. Manter a decisão do PCP nos casos sem correspondência segura e as autorizações de execução e conferência. Ver docs/planos/2026-12-24-liberacao-213.md.
+
+## D-043 · 25/12/2026 · Setores e programação da instalação na v214
+
+O dono autorizou no chat do PCP “pode fazer assim em todos os setores com os cards e as etapas dentro de cada um igual na impressão, sem duplicar os serviços, testar e subir a v214 completa”. Acrescentou “porque se a gente for entender ele tem uma segunda programação depois da primeira” e pediu verificar cliente, local, recursos, tempo e qualidade. Registro por codex. Complementa D-042. Uma tarefa original por etapa, com consulta por setor e por produto. Previsão separada da agenda por visita e acompanhamento interno do PCP. Preservadas as regras de execução, evidências, entrega e pontuação. Ver docs/planos/2026-12-25-setores-214.md.

@@ -285,8 +285,9 @@ export async function atenderFluxo(b,dep){
  const tab=()=>sb.from('pcp_fluxo');
  const row=linha(await tab().select('estado,revisao').eq('empresa',empresa).maybeSingle());
  const s=row?.estado||vazio(empresa);
- // Configurar a estrutura não deve persistir recálculos originados pela leitura.
- const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao')?structuredClone(s):null;
+ // Estrutura, apresentação e acompanhamento não persistem recálculos da leitura.
+ const acompanhamento=b.op==='executar'&&String(b.cmd?.tipo).startsWith('controle214.');
+ const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao'||acompanhamento)?structuredClone(s):null;
  if(dep.piloto){
   exigir(empresa==='impresilk'&&(!row||s.piloto===true),'Verifique a configuração do piloto.',409);
   s.piloto=true;
@@ -356,8 +357,9 @@ export async function atenderFluxo(b,dep){
  }
  const novo=aplicar(s,cmd,ctx);
  if(arquivo&&novo.pranchas.some(p=>p.blobId===cmd.blobId))linha(await bucket.upload(empresa+'/'+cmd.blobId,arquivo,{contentType:'image/jpeg',upsert:false}));
- const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'?{}:{estrutura:novo.estrutura}),versao:novo.versao,
+ const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'||acompanhamento?{}:{estrutura:novo.estrutura}),versao:novo.versao,
   eventos:novo.eventos,historico:novo.historico}:{...novo};for(const k of camposExternos)delete persistido[k];
+ if(acompanhamento)persistido.controles214=novo.controles214;
  if(cmd.tipo==='quadro.apresentacao'){
   if(novo.quadro211)persistido.quadro211=novo.quadro211;else delete persistido.quadro211;
  }

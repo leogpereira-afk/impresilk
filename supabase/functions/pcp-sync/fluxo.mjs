@@ -1,4 +1,6 @@
 import {projetarProdutos,registrarReferencia} from './produtos209.mjs';
+import {controle214} from './controle214.mjs';
+import {setores214,instalacao214} from './setores214.mjs';
 import {area210,compativel210,grupoMaquina210} from './oficina210.mjs';
 import {passosOficina,organizacao210,catalogo,rascunho,alterarEstrutura,impacto} from './estrutura.mjs';
 // Motor transacional da oficina. Datas em milissegundos vindas do servidor.
@@ -249,7 +251,12 @@ export function visao(s,ctx){
   if(ctx.gestao){vista.acessos=s.acessos;vista.aprovadores=s.aprovadores;vista.terminais=s.terminais.map(({id,nome,setores,ate,revogado})=>({id,nome,setores,ate,revogado}))}
  }
  exibirEstrutura(s,ctx,vista,ampla);
- if(ampla&&s.piloto)projetarProdutos(s,vista,ctx.gestao);
+ if(ampla&&s.piloto){
+  projetarProdutos(s,vista,ctx.gestao);
+  vista.setores214=setores214(vista);
+  vista.controles214=s.controles214||[];
+  vista.instalacao214=instalacao214(vista,v=>agenda208.rever(s,v));
+ }
  return {s:vista,ctx};
 }
 function etapa(s,o,c){
@@ -821,9 +828,11 @@ export function aplicar(antes,c,ctx){
   s.historico.push({em:ctx.agora,autor:ctx.nome,por:ctx.id,terminal:'',acao:c.tipo,alvo:'Configurações do sistema',osId:'',versao:s.versao});
   return s;
  }
- if(/^(?:kit|saida|compra|recurso208)\./.test(c.tipo)){
+ if(/^(?:kit|saida|compra|recurso208|controle214)\./.test(c.tipo)){
   exigir(s.piloto&&ctx.pcp===true&&!ctx.posto&&ctx.id&&Number.isSafeInteger(ctx.agora),'Somente o PCP altera o plano.',403);
-  const comando=c.tipo.startsWith('compra.')?compras208.comando:c.tipo.startsWith('kit.')?comandoKits:c.tipo.startsWith('saida.')?comandoSaidas208:comandoRecursos208;
+  const comando=c.tipo.startsWith('controle214.')?
+   (s,c,ctx)=>controle214(s,c,ctx,resumoSaidas208(s,resumoKits(s)),v=>agenda208.rever(s,v)):
+   c.tipo.startsWith('compra.')?compras208.comando:c.tipo.startsWith('kit.')?comandoKits:c.tipo.startsWith('saida.')?comandoSaidas208:comandoRecursos208;
   const log=comando(s,c,ctx);
   s.versao++;
   s.eventos.push({id:c.evento,por:ctx.id});s.eventos=s.eventos.slice(-2048);
@@ -1335,6 +1344,8 @@ const agenda208=(()=>{
   }
   const v=structuredClone(existente);
   if(c.tipo==='saida.cancelar'){
+   ok(!lista(s.controles214).some(a=>a.id===v.id&&a.osId===v.osId&&a.itemId===v.itemId&&a.inicio&&!a.fim),
+    'Termine o acompanhamento da visita antes de cancelar o plano.',409);
    ok(!v.partida,'Não cancele uma simulação em andamento.');v.cancelada=marca;
   }else if(c.tipo==='saida.kit'||c.tipo==='saida.expedir'){
    ok(!v.partida,'Etapa de expedição já simulada.');
@@ -1370,7 +1381,20 @@ const agenda208=(()=>{
   }else ok(false,'Ação de planejamento desconhecida.');
   v.revisao++;s.saidas208=planos.map(a=>a.id===v.id?v:a);
  }
- return {comando,resumo};
+ // Apenas leitura. Usar a mesma validação de escala e de conflitos da agenda.
+ function rever(s,v){
+  const avisos=[];
+  try{
+   const atual=escala(s,v);
+   if(['equipe','apoio','veiculo','lider','condutor'].some(k=>v.escala?.[k]!==atual[k])||
+    v.escala?.pessoas?.length!==atual.pessoas.length||v.escala.pessoas.some((p,i)=>p.id!==atual.pessoas[i].id||p.nome!==atual.pessoas[i].nome||p.equipeId&&p.equipeId!==atual.pessoas[i].equipeId)||
+    v.escala?.ferramentas?.length!==atual.ferramentas.length||v.escala.ferramentas.some((f,i)=>f!==atual.ferramentas[i]))
+     avisos.push('Rever a composição da equipe, veículo e ferramentas.');
+  }catch(e){avisos.push(e.status?e.message:'Rever equipe e veículo.')}
+  try{reservar(s,v)}catch(e){avisos.push(e.status?e.message:'Rever a janela de atendimento.')}
+  return avisos;
+ }
+ return {comando,resumo,rever};
 })();
 export function comandoSaidas208(s,c,ctx){return agenda208.comando(s,c,ctx)}
 export function resumoSaidas208(s,prevKits){return agenda208.resumo(s,prevKits)}
