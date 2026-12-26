@@ -295,6 +295,12 @@ function erpAntesDoCorte(o) {
 function classificarEntregas(lista) {
   const r = { retiradas: [], instalacoes: [], aLancar: [], canceladas: [] };
   for (const o of lista || STORE.getAllOS()) {
+    if (o.resolucaoPontus?.semCredito) {
+      if (o.resolucaoPontus.situacao==='cancelada') r.canceladas.push(o);
+      if (o.resolucaoPontus.situacao==='retirada' ||
+          (o.resolucaoPontus.situacao==='entregue' && o.resolucaoPontus.logistica==='retirada')) r.retiradas.push(o);
+      continue;
+    }
     // Cache misto (operacao.js de antes da F16 com este casa.js): sem a função, ninguém é cancelada.
     if (typeof OPERACAO.cancelada === 'function' && OPERACAO.cancelada(o)) {
       r.canceladas.push(o);
@@ -312,7 +318,10 @@ function classificarEntregas(lista) {
     if (!OPERACAO.dia(o.finalizadaEm)) continue;
     if (OPERACAO.interno(o)) { r.retiradas.push(o); continue; }
     // O pedido de Desfazer do lote ainda na fila ({desfazer:true}) não é lançamento (OPERACAO.entregaLancadaValida).
-    if (OPERACAO.encerradaERP(o) && !OPERACAO.entregaLancadaValida(o) && !erpAntesDoCorte(o)) { r.aLancar.push(o); continue; }
+    if (OPERACAO.encerradaERP(o) && !OPERACAO.entregaLancadaValida(o) && !erpAntesDoCorte(o)) {
+      if (!(o?.retrabalhoERP || o?.origemERP || ['propria','outra','retirada'].includes(o?.modalidadeERP))) r.aLancar.push(o);
+      continue;
+    }
     r.instalacoes.push(o);
   }
   return r;
@@ -793,6 +802,10 @@ function initCasa() {
    - por, em: quem lança e quando. Padrão: o usuário e agora. */
 const CAMPOS_RETRABALHO = ['problema', 'etapaOrigem', 'causaRaiz', 'responsavelEtapa', 'dataRetrabalho'];
 function aplicarLancamento(os, e = {}) {
+  if (os?.retrabalhoERP || os?.origemERP || ['propria','outra','retirada'].includes(os?.modalidadeERP))
+    throw new Error('Revise a modalidade ou o retrabalho no Mubi antes de lançar uma instalação.');
+  if (os?.resolucaoPontus?.semCredito || ['retirada','baixa_administrativa'].includes(os?.conferenciaERP?.classificacao))
+    throw new Error('Baixa resolvida sem crédito. Não cabe outro lançamento.');
   if (!os || typeof os !== 'object') throw new Error('Esta O.S. não está mais neste aparelho.');
   const data = OPERACAO.dia(e.data);
   if (!data) throw new Error('Informe a data da entrega.');
@@ -882,6 +895,9 @@ const temConferenciaCasa = os => !!(os && Array.isArray(os.conferenciasEntrega) 
 function lancarEntregaManual(osId) {
   const os = STORE.getOS(osId);
   if (!os) return;
+  if (os.resolucaoPontus?.semCredito || ['retirada','baixa_administrativa'].includes(os.conferenciaERP?.classificacao)) {
+    toast('Esta baixa já foi resolvida sem crédito.', ''); return;
+  }
   const alertaFila=alertaAntesDeLancar(os);
   if(alertaFila){toast(alertaFila,'');return;}
   if (temConferenciaCasa(os)) {
@@ -1781,9 +1797,10 @@ function relatoriosEntregasHTML(lista, porNumero, estadoPCP) {
 
   // 5. Instalação × retirada
   const retiradas = lista.filter(o => o.tipo === 'interno');
-  const instal = lista.filter(o => o.tipo !== 'interno');
+  const instal = lista.filter(o => o.tipo !== 'interno' && !['propria','outra'].includes(o.modalidadeERP));
+  const demais = lista.filter(o=>o.tipo!=='interno' && ['propria','outra'].includes(o.modalidadeERP));
   const somaR = retiradas.reduce((s, o) => s + val(o), 0);
-  const somaI = total - somaR;
+  const somaI = instal.reduce((s,o)=>s+val(o),0);
 
   // 6. Como o PCP registrou
   const estados = new Map();
@@ -1813,7 +1830,7 @@ function relatoriosEntregasHTML(lista, porNumero, estadoPCP) {
     ${quadroCasa('ent-tipos', '🛠️ Por tipo de serviço', contar(tiposN) || '<p class="text-muted">O ERP não mandou o serviço nestas O.S.</p>', true)}
     ${quadroCasa('ent-dow', '📆 Dia da semana <small>onde o volume cai</small>', contar(porDow) || '<p class="text-muted">Sem data de entrega no período.</p>', false)}
     ${quadroCasa('ent-tipo-entrega', '📦 Instalação × retirada', `<div class="casa-kpi-cards">
-        ${kpiLinha('instalações', String(instal.length), '')}
+        ${kpiLinha('instalações', String(instal.length), '')}${demais.length?kpiLinha('outras modalidades',String(demais.length),''):''}
         ${kpiLinha('retiradas no balcão', String(retiradas.length), '')}
         ${kpiLinha('participação da retirada', (lista.length ? Math.round(retiradas.length / lista.length * 100) : 0) + '%', '')}
       </div>`, false)}
@@ -1837,7 +1854,7 @@ function relatoriosEntregasHTML(lista, porNumero, estadoPCP) {
     ${quadroCasa('ent-dow', '📆 Dia da semana <small>onde o volume cai</small>', dowHTML, false)}
     ${quadroCasa('ent-tipo-entrega', '📦 Instalação × retirada',
       `<div class="casa-kpi-cards">
-        ${kpiLinha('instalações', String(instal.length), dinheiroCurto(somaI))}
+        ${kpiLinha('instalações', String(instal.length), dinheiroCurto(somaI))}${demais.length?kpiLinha('outras modalidades',String(demais.length),dinheiroCurto(demais.reduce((s,o)=>s+val(o),0))):''}
         ${kpiLinha('retiradas no balcão', String(retiradas.length), dinheiroCurto(somaR))}
         ${kpiLinha('participação da retirada', (lista.length ? Math.round(retiradas.length / lista.length * 100) : 0) + '%', total ? Math.round(somaR / total * 100) + '% do valor' : '')}
       </div>
@@ -1984,6 +2001,7 @@ function historicoDaFilaEntregas(fila) {
 }
 // O mesmo lançamento é oferecido na fila geral e no diálogo da fila diária.
 function alertaAntesDeLancar(os) {
+  if ((os?.retrabalhoERP || os?.origemERP || ['propria','outra','retirada'].includes(os?.modalidadeERP))) return 'Revise a modalidade ou o retrabalho do Mubi com a gestão antes de conferir os itens e a equipe.';
   const h=leituraFilaAntiga;
   if(!h||h.usuario!==STATE.user||!podeLerFilaAntiga()||!h.revisoes.has(os.id)||h.revisoes.get(os.id)!==os.rev)return '';
   if(h.lendo)return 'Aguarde a consulta ao histórico desta O.S. antes de lançar.';
@@ -2061,7 +2079,7 @@ function filaLancarHTML(aLancar, f, hoje, historico = null) {
           ${comEquipe ? `<td class="ent-fila-tec${eq ? '' : ' vazio'}">${eq ? esc(eq) : '<span class="ent-fila-traco" title="Sem equipe na O.S.">—</span>'}</td>` : ''}
           <td class="ent-fila-baixa">${dataBR(d)} <small class="ent-fila-idade${idade !== null && idade >= FILA_LANCAR_VELHA ? ' velha' : ''}">${idadeTxtCasa(idade)}</small>${fora ? ' <small class="text-muted ent-fila-fora">fora do período</small>' : ''}</td>
           ${verValor ? `<td class="num ent-fila-valor">${valorOk(v) ? dinheiroCasa(Number(v)) : '<span class="badge sem-valor">sem valor</span>'}</td>` : ''}
-          <td class="ent-fila-acao"><button type="button" class="btn-ghost btn-sm" data-controle="erp" data-controle-os="${esc(os.id)}">Classificar / revisar</button><small>${esc(os.conferenciaERP ? (CONTROLE_CLASSIFICACOES[os.conferenciaERP.classificacao]+' · '+os.conferenciaERP.responsavelNome+' · prazo '+os.conferenciaERP.prazo) : 'Sem responsável confirmado')}</small><button type="button" class="btn-ghost btn-sm edit-only ent-fila-lancar" data-lancar-os="${esc(os.id)}"${historico?.lendo&&historico.revisoes.has(os.id)?' disabled aria-busy="true" title="Consultando o histórico desta O.S."':''} aria-label="Lançar a entrega da O.S ${esc(os.numero || '')}">Lançar</button></td>
+          <td class="ent-fila-acao">${typeof botaoSituacaoPontus==='function'?botaoSituacaoPontus(os):''}<button type="button" class="btn-ghost btn-sm" data-controle="erp" data-controle-os="${esc(os.id)}">Classificar / revisar</button><small>${esc(os.conferenciaERP ? (CONTROLE_CLASSIFICACOES[os.conferenciaERP.classificacao]+' · '+os.conferenciaERP.responsavelNome+' · prazo '+os.conferenciaERP.prazo) : 'Sem responsável confirmado')}</small><button type="button" class="btn-ghost btn-sm edit-only ent-fila-lancar" data-lancar-os="${esc(os.id)}"${historico?.lendo&&historico.revisoes.has(os.id)?' disabled aria-busy="true" title="Consultando o histórico desta O.S."':''} aria-label="Lançar a entrega da O.S ${esc(os.numero || '')}">Lançar</button></td>
         </tr>`;
     };
     const botaoOrdem = (v, rot) => `<button type="button" class="btn-ghost btn-sm ${ordem === v ? 'active' : ''}" data-ent-fila-ordem="${v}" aria-pressed="${ordem === v}">${rot}</button>`;
@@ -2418,9 +2436,10 @@ function acompanhamentoEntregas(lista) {
   const dias = new Map();
   for (const x of lista) {
     const interno = x.erp.tipo === 'interno';
-    if (x.pendente) grupos.aLancar.push(x);
-    grupos[interno ? 'interno' : 'externo'].push(x);
-    if (!interno && x.card && !OPERACAO.equipe(x.card).length) grupos.semEquipe.push(x);
+    const grupo=interno?'interno':x.erp.modalidadeERP==='propria'?'propria':x.erp.modalidadeERP==='outra'?'outra':'externo';
+    if (x.pendente && grupo==='externo' && !x.erp.retrabalhoERP) grupos.aLancar.push(x);
+    (grupos[grupo] ||= []).push(x);
+    if (grupo==='externo' && x.card && !OPERACAO.equipe(x.card).length) grupos.semEquipe.push(x);
     if (centavosEntregaERP(x.erp.valor)===null) grupos.semValor.push(x);
     const dia = OPERACAO.dia(x.erp.data);
     if (dia) dias.set(dia, (dias.get(dia) || 0) + 1);
@@ -2428,7 +2447,7 @@ function acompanhamentoEntregas(lista) {
   return { grupos, dias: [...dias].sort((a,b) => a[0].localeCompare(b[0])), semFicha: lista.filter(x => !x.card).length };
 }
 function acompanhamentoChipsHTML(a, foco) {
-  const nomes = {todas:'📦 Todas',externo:'🚚 Instalações',interno:'🛍️ Retiradas',aLancar:'📝 A lançar no PCP',semEquipe:'👥 Sem equipe no PCP',...(verValorEntregasCasa() ? {semValor:'💰 Sem valor'} : {})};
+  const nomes = {todas:'📦 Todas',externo:'🚚 Instalações',interno:'🛍️ Retiradas',...(a.grupos.propria?{propria:'Entrega própria'}:{}),...(a.grupos.outra?{outra:'Outra modalidade'}:{}),aLancar:'📝 A lançar no PCP',semEquipe:'👥 Sem equipe no PCP',...(verValorEntregasCasa() ? {semValor:'💰 Sem valor'} : {})};
   return `<nav class="ent-chips" aria-label="Acompanhar entregas do período">${Object.entries(nomes).map(([k,n]) => `<button type="button" data-ent-foco="${k}" aria-pressed="${foco === k}" class="ent-chip ent-chip-${k}">${n}<b>${a.grupos[k].length}</b></button>`).join('')}</nav>`;
 }
 function acompanhamentoGraficosHTML(lista, per, f) {
@@ -2447,7 +2466,7 @@ function acompanhamentoGraficosHTML(lista, per, f) {
   const grafico = pontos.length ? `<svg viewBox="0 0 ${largura} ${altura}" role="img" aria-label="Quantidade de O.S. por ${mensal?'mês':'data'} de baixa no ERP"><title>${esc(pontos.map(([d,n])=>fmt(d)+': '+n+' O.S.').join('; '))}</title>${[0,1,2].map(i=>`<line x1="18" x2="622" y1="${25+i*38}" y2="${25+i*38}" stroke="currentColor" opacity=".12"/>`).join('')}<polyline points="${xy.map(p=>p.x+','+p.y).join(' ')}" fill="none" stroke="#2563eb" stroke-width="3" stroke-linejoin="round"/>${xy.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="4" fill="white" stroke="#2563eb" stroke-width="2"><title>${esc(fmt(p.d))}: ${p.n} O.S.</title></circle>`).join('')}</svg><div class="ent-chart-axis"><span>${fmt(pontos[0][0])}</span><span>Pico: ${max} O.S. / ${mensal?'mês':'dia'}</span><span>${fmt(pontos.at(-1)[0])}</span></div>` : '<p class="ent-chart-empty">Nenhum registro disponível neste recorte.</p>';
   return `<section class="ent-insights" aria-label="Análise das entregas">
     <article class="ent-insight"><header><div><span class="ent-eyebrow">RITMO DO PERÍODO</span><h3>📈 Baixas no ERP</h3></div><strong>${n}<small> O.S.</small></strong></header>${grafico}<p class="ent-chart-note">${incompleto?'⚠️ Leitura parcial: há meses sem resposta, em carga ou fora do limite.':'Somente datas com registros; intervalos sem registros não são desenhados.'} Não comprova entrega física.</p>${serie}</article>
-    <article class="ent-insight"><header><div><span class="ent-eyebrow">PERFIL E CADASTRO</span><h3>🎯 Composição das entregas</h3></div></header><div class="ent-composicao">${[['externo','🚚 Instalações'],['interno','🛍️ Retiradas']].map(([k,t])=>`<div><span>${t}</span><b>${a.grupos[k].length} <small>· ${n?Math.round(a.grupos[k].length/n*100):0}%</small></b><meter min="0" max="${Math.max(n,1)}" value="${a.grupos[k].length}" aria-label="${t}"></meter></div>`).join('')}</div><p class="ent-chart-note">${a.grupos.semEquipe.length} instalações com ficha sem equipe · ${a.semFicha} O.S. sem ficha neste aparelho${verValorEntregasCasa() ? ` · ${a.grupos.semValor.length} sem valor informado` : ''}.</p></article>
+    <article class="ent-insight"><header><div><span class="ent-eyebrow">PERFIL E CADASTRO</span><h3>🎯 Composição das entregas</h3></div></header><div class="ent-composicao">${[['externo','🚚 Instalações'],['interno','🛍️ Retiradas'],['propria','Entrega própria'],['outra','Outra modalidade']].filter(([k])=>a.grupos[k]).map(([k,t])=>`<div><span>${t}</span><b>${a.grupos[k].length} <small>· ${n?Math.round(a.grupos[k].length/n*100):0}%</small></b><meter min="0" max="${Math.max(n,1)}" value="${a.grupos[k].length}" aria-label="${t}"></meter></div>`).join('')}</div><p class="ent-chart-note">${a.grupos.semEquipe.length} instalações com ficha sem equipe · ${a.semFicha} O.S. sem ficha neste aparelho${verValorEntregasCasa() ? ` · ${a.grupos.semValor.length} sem valor informado` : ''}.</p></article>
   </section>`;
 }
 
@@ -2488,9 +2507,10 @@ function renderEntregas() {
      assim enganavam: o chip fica ABAIXO deles, o olho volta para cima e não
      acha o número que acabou de pedir. */
   const kpiDe = r => {
-    const inst = r.os.filter(o => o.tipo !== 'interno');
+    const inst = r.os.filter(o => o.tipo !== 'interno' && !['propria','outra'].includes(o.modalidadeERP));
+    const retiradas = r.os.filter(o=>o.tipo==='interno').length;
     const resumo=medidasEntregasERP(r.os);
-    return { registros:r.os, ...resumo, total:resumo.centavos/100, inst:inst.length, retiradas:r.os.length-inst.length,
+    return { registros:r.os, ...resumo, total:resumo.centavos/100, inst:inst.length, retiradas, demais:r.os.length-inst.length-retiradas,
       faltando:r.faltando.length, comErro:r.comErro.length, meses:r.meses.length, truncou:r.truncou, em:r.em, desatualizado:r.desatualizado };
   };
   const kpi = (de, ate) => kpiDe(entreguesERP(de, ate));
@@ -2503,6 +2523,8 @@ function renderEntregas() {
   const limiteEntregas = limiteJanelaCasa();
   const estadoPCP = o => {
     const n = String(o.numero || '').trim();
+    if (o.modalidadeERP==='propria' || o.modalidadeERP==='outra')
+      return {rotulo:o.modalidadeERP==='propria'?'Entrega própria':'Outra modalidade',classe:'st-aguardando_producao',dica:'Confira o recebimento separadamente da instalação.'};
     if (o.tipo === 'interno') return { rotulo: 'Retirada', classe: 'st-finalizada', dica: 'Só o valor conta; retirada não é entrega realizada' };
     const card = porNumero.get(n);
     // Entrega mais velha que a janela do aparelho: o card pode existir no
@@ -2511,6 +2533,7 @@ function renderEntregas() {
     if (!card) return { rotulo: 'fora do PCP', classe: 'st-aguardando_producao', dica: 'O ERP entregou, mas esta O.S nunca passou pelo PCP' };
     if (typeof OPERACAO.cancelada === 'function' && OPERACAO.cancelada(card)) return { rotulo: 'cancelada', classe: 'st-aguardando_producao', dica: 'Cancelada no PCP: ' + (((typeof OPERACAO.cancelamentoDe === 'function' && OPERACAO.cancelamentoDe(card)) || {}).motivo || '') };
     if (card.conferenciasEntrega?.length && typeof CONFERENCIA_ENTREGA!=='undefined') return {rotulo:CONFERENCIA_ENTREGA.estado(card).rotulo,classe:'st-confirmada',dica:CONFERENCIA_ENTREGA.estado(card).resumo};
+    if (card.resolucaoPontus?.semCredito) return {rotulo:'Sem crédito',classe:'st-aguardando_producao',dica:'Situação registrada sem pontos ou comissão'};
     if (card.conferenciaERP?.classificacao==='baixa_administrativa') return {rotulo:'Baixa administrativa',classe:'st-aguardando_producao',dica:'Sem entrega física ou comissão atribuída pela classificação'};
     if (OPERACAO.entregaLancadaValida(card)) return { rotulo: 'lançada', classe: 'st-confirmada', dica: 'Baixa do ERP lançada à mão por ' + (card.entregaLancada.por || '') };
     if (registradas.has(n)) return { rotulo: 'registrada', classe: 'st-confirmada', dica: 'Entrega registrada no PCP' };
@@ -2557,7 +2580,7 @@ function renderEntregas() {
   const verValor = verValorEntregasCasa();
   const kpiHTML = (k, rotulo, extra) => `<div class="casa-kpi ${extra || ''} ${(verValor && k.semValor) || k.faltando || k.comErro ? 'alerta' : ''}">
       ${verValor ? `<button type="button" class="inline-link" data-total-fonte="${totaisFonte.push({k,rotulo})-1}"><b>${valorKpiCasa(k)}</b></button>` : `<b>${k.n} O.S</b>`}
-      <small>ERP · ${esc(rotulo)}${verValor ? ` · ${k.n} O.S` : ''}${k.inst ? ` · ${k.inst} instalaç${k.inst === 1 ? 'ão' : 'ões'}` : ''}${k.retiradas ? ` · ${k.retiradas} retirada${k.retiradas === 1 ? '' : 's'}` : ''}${verValor && k.semValor ? ` · <span class="badge sem-valor">${k.semValor} sem valor</span>` : ''}${k.faltando ? ` · <span class="badge st-agendada">carregando ${k.faltando} de ${k.meses} mês${k.meses === 1 ? '' : 'es'}…</span>` : ''}${k.comErro ? ` · <span class="badge sem-valor">${k.comErro} mês${k.comErro === 1 ? '' : 'es'} sem resposta do ERP</span>` : ''}</small>
+      <small>ERP · ${esc(rotulo)}${verValor ? ` · ${k.n} O.S` : ''}${k.inst ? ` · ${k.inst} instalaç${k.inst === 1 ? 'ão' : 'ões'}` : ''}${k.retiradas ? ` · ${k.retiradas} retirada${k.retiradas === 1 ? '' : 's'}` : ''}${k.demais ? ` · ${k.demais} em outras modalidades` : ''}${verValor && k.semValor ? ` · <span class="badge sem-valor">${k.semValor} sem valor</span>` : ''}${k.faltando ? ` · <span class="badge st-agendada">carregando ${k.faltando} de ${k.meses} mês${k.meses === 1 ? '' : 'es'}…</span>` : ''}${k.comErro ? ` · <span class="badge sem-valor">${k.comErro} mês${k.comErro === 1 ? '' : 'es'} sem resposta do ERP</span>` : ''}</small>
       ${extra.includes('ent-kpi-principal')?infoKpiEntregas(k,verValor):''}
     </div>`;
   /* O nome do período no cartão: "em mai/2026" quando é um mês inteiro, "em
@@ -2611,7 +2634,7 @@ function renderEntregas() {
   const tabela = () => `<div class="casa-tabela-wrap"><table class="casa-tabela ent-lista-tabela">
     <thead><tr><th>O.S</th><th>Cliente</th><th>Serviço</th><th>Técnicos</th><th>Entrega (ERP)</th>${verValor ? '<th class="num">Valor</th>' : ''}</tr></thead>
     <tbody>${visiveis.map(({ erp, card }) => { const st = estadoPCP(erp); const eqTxt = card ? OPERACAO.equipeTexto(card, ', ') : ''; return `<tr ${card ? `data-os-id="${esc(card.id)}"` : ''}>
-        <td class="ent-l-os"><strong>${esc(erp.numero || '—')}</strong> <span class="badge ${st.classe}" title="${esc(st.dica)}">${esc(st.rotulo)}</span>${card && card.retrabalho ? ' <span class="badge st-retrabalho">Retrabalho</span>' : ''}</td>
+        <td class="ent-l-os"><strong>${esc(erp.numero || '—')}</strong> <span class="badge ${st.classe}" title="${esc(st.dica)}">${esc(st.rotulo)}</span>${card && card.retrabalho ? ' <span class="badge st-retrabalho">Retrabalho</span>' : erp.retrabalhoERP ? ` <span class="badge st-retrabalho">Retrabalho no Mubi${erp.origemERP?' · origem '+esc(erp.origemERP):''}</span>` : ''}</td>
         <td class="ent-l-cli">${esc(erp.cliente || (card && card.cliente) || '')}</td>
         <td class="ent-l-serv">${esc((card && card.servico) || erp.servico || '—')}</td>
         <td class="ent-l-tec">${card ? (eqTxt ? esc(eqTxt) : `<span class="ent-sem-equipe">${erp.tipo === 'interno' ? 'balcão' : 'sem equipe'}</span>`) : '—'}</td>

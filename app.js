@@ -1960,6 +1960,8 @@ const APURACAO_DEPOIS_FICHA = 'Retrabalho de instalação tira os pontos e a com
 const apuracaoDepoisFicha = () => typeof PONTUACAO === 'undefined';
 // A baixa do ERP que espera o lançamento à mão: a mesma régua da fila "a lançar" (casa.js, classificarEntregas).
 function aLancarNaFicha(os) {
+  if ((os?.retrabalhoERP || os?.origemERP || ['propria','outra','retirada'].includes(os?.modalidadeERP)) || os?.resolucaoPontus?.semCredito || os?.conferenciasEntrega?.length ||
+      ['retirada','baixa_administrativa'].includes(os?.conferenciaERP?.classificacao)) return false;
   if (!os || isInterno(os) || !os.finalizadaEm || canceladaNaTela(os)) return false;
   if (!OPERACAO.encerradaERP(os) || OPERACAO.entregaLancadaValida(os)) return false;
   // A baixa de antes do corte da direção conta sem lançamento (o corte mora só no casa.js, que o index.html sempre carrega).

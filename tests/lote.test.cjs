@@ -755,3 +755,17 @@ test('a data sugerida: a baixa do ERP que chegou dias depois sugere o dia da age
   assert.equal(noServidor(b.e, 'p2').entregaLancada, undefined, 'a finalizada no PCP não ganha lançamento');
   b.fechar();
 });
+
+test('lote diário e mensal não oferecem retirada, entrega própria, retorno ou baixa resolvida',async()=>{
+  const itens=[{modalidadeERP:'propria'},{modalidadeERP:'outra'},{modalidadeERP:'retirada'},
+    {retrabalhoERP:true},{origemERP:'803'},{resolucaoPontus:{semCredito:true}},
+    {conferenciaERP:{classificacao:'retirada'}},{conferenciaERP:{classificacao:'baixa_administrativa'}}]
+    .map((campos,i)=>erp(String(i+1),campos));
+  const b=await montar({os:itens});
+  try{
+    b.ctx.dadosTeste=itens;
+    assert.equal(b.run("LOTE.osDoDia(dadosTeste,'2026-09-28').length"),0);
+    assert.equal(b.run("LOTE.osPendentes(dadosTeste,'2026-09').os.length"),0);
+    for(const o of itens)assert.match(b.run("LOTE.montarGravacao("+JSON.stringify(o)+").erro"),/modalidade|sem crédito/i);
+  }finally{b.fechar();}
+});

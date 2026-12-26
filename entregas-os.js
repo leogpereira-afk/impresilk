@@ -745,6 +745,10 @@ function porOSComissaoHTML(l) {
   // A retirada no balcão fica fora da Performance (perfFonte pula a O.S. interna): não há comissão a prever (revisão da F18).
   if (l.interno) return nota('retirada no balcão fica fora da performance');
   if (!card || !st) return nota('sem ficha neste aparelho');
+  if (card?.resolucaoPontus?.semCredito) return nota('Situação registrada sem pontos ou comissão.');
+  if (!card.conferenciasEntrega?.length && !card.entregaLancada &&
+      (card.retrabalhoERP || card.origemERP || ['propria','outra','retirada'].includes(card.modalidadeERP)))
+    return nota('Revise a modalidade ou o retrabalho antes de prever comissão de instalação.');
   if (typeof REGRAS === 'undefined' || !REGRAS || typeof REGRAS.regraVigente !== 'function') return nota('a regra do programa não carregou nesta aba');
   const T = REGRAS.TEXTOS_PERDA || {};
   const tiraTxt = T.retrabalhoInstalacao || 'Retrabalho de instalação: tira os pontos e a comissão desta O.S.';

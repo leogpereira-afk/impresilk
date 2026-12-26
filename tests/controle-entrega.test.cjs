@@ -138,3 +138,14 @@ test('painel de conferências filtra saldo atual sem somar unidades ou valores d
  assert.equal(parcial.conferenciasEntrega.length,1);
  ctx.STATE._entConferencia='inconsistente';assert.match(vm.runInContext(`controleConferidasHTML(regs,{de:'2026-10-01',ate:'2026-10-03'})`,ctx),/Nenhuma conferência nesta situação/);
 });
+
+test('classificação de baixa administrativa ou retirada protege lançamento existente e instalação',async()=>{
+  for (const extra of [{entregaLancada:{data:'2026-09-30'}},{instalacaoOK:true}]) {
+    const o={...os(),baixaAutoERP:{em:'2026-09-30T12:00:00Z'},finalizadaEm:'2026-09-30T12:00:00Z',...extra};
+    const e=await edge('pcp-sync',db(o)),antes=structuredClone(e.db.pcp_registros);
+    for(const classificacao of ['retirada','baixa_administrativa']){
+      const r=await e.call({action:'controleEntrega',osId:o.id,rev:1,tipo:'erp',pedido:{...pedido,classificacao}},gestor);
+      assert.equal(r.status,422); assert.deepEqual(e.db.pcp_registros,antes);
+    }
+  }
+});

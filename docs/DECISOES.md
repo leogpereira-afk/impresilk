@@ -289,3 +289,7 @@ O dono autorizou no chat do PCP “pode fazer assim em todos os setores com os c
 ## D-044 · 25/12/2026 · Planejamento, autoria e JPGs por setor na v215
 
 O dono autorizou no chat do PCP “pode fazer tudo isso junto com os jpgs do design por setor, colocar no card quem iniciou o planejamento e quem finalizou e conferiu cada etapa pelo id do rh, testar e subir a v215 completa”. Registro por codex. Complementa D-025 e D-043. O servidor associa a pessoa da sessão do RH à abertura do planejamento, à liberação e às conclusões. A conferência direta usa o vínculo da etapa e do item. O Design tem acesso concedido por O.S. e direciona os arquivos por setor e etapa. Preservar as alçadas e as restrições do piloto. Aplicado em fluxo.mjs, fluxo-api.mjs, trilha215.mjs, design215.mjs, pranchas.mjs e nas telas do quadro e dos JPGs. Ver docs/planos/2026-12-25-trilha-215.md.
+
+## D-045 · 26/12/2026 · Publicação do controle de baixas do Pontus na v216
+
+Fonte do pedido e da autorização do dono no chat, “subir e publicar”. Registrado por codex. Na conferência da gestão, separar a situação da ordem no Mubi da confirmação de execução e do crédito de instalação. Manter fechamentos, lançamentos anteriores e vínculos reais. As pistas da agenda não autorizam atribuição automática de equipe. Aplica-se ao controle de entregas, ao lote e às funções pcp-mubisys e pcp-sync. Ver docs/planos/2026-12-26-pontus-216.md.

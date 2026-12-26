@@ -72,8 +72,10 @@ async function edge(tipo,initial={},opcoes={}) {
  const fotos=await import(sh('foto-freelancer.mjs'));
  const ranking=await import(sh('pcp-ranking-publico.mjs'));
  const rotasDados=await import('../../supabase/functions/pcp-sync/rotas-dados.mjs');
- const ctx=vm.createContext({...rotasDados,console,URL,URLSearchParams,Request,Response,TextEncoder,TextDecoder,atob,btoa,crypto:webcrypto,setTimeout,clearTimeout,
-  Deno:{env:{get:k=>({PCP_TOKEN:'machine-test',EQUIPE_JWT_SECRET:'test-secret',SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'test'}[k]||'')},serve:fn=>handler=fn},
+ const pontus=await import('../../supabase/functions/pcp-sync/situacao-pontus.mjs');
+ const individual=await import('../../supabase/functions/pcp-mubisys/situacao-os.mjs');
+ const ctx=vm.createContext({...pontus,...individual,AbortSignal,fetch:opcoes.fetch,...rotasDados,console,URL,URLSearchParams,Request,Response,TextEncoder,TextDecoder,atob,btoa,crypto:webcrypto,setTimeout,clearTimeout,
+  Deno:{env:{get:k=>({PCP_TOKEN:'machine-test',PCP_CRON_TOKEN:opcoes.cron,EQUIPE_JWT_SECRET:'test-secret',SUPABASE_URL:'https://example.invalid',SUPABASE_SERVICE_ROLE_KEY:'test'}[k]||'')},serve:fn=>handler=fn},
   createClient:()=>cliente,...regras,...status,...fotos,...ranking,REGRAS,COMISSAO});
  const file=path.join(__dirname,'../../supabase/functions',tipo,'index.ts');
  const src=fs.readFileSync(file,'utf8').replace(/^import .*?;\s*$/mg,'').replace(/^export (?=(?:async )?function|const|let)/mg,'');

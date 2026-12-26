@@ -1,3 +1,4 @@
+import { consultarSituacaoIndividual, contextoLogistico } from "./situacao-os.mjs";
 import { atualizarOrigemERP, atualizarSituacaoERP, temTrabalhoHumano, motivoAgendaViva, carimbarUidsERP, decisaoBaixaERP, marcarErpComSaldo, entradaAuditoria, AUTOR_MAQUINA, diffBaixa, diffReimportacao, mudancasERPDepoisDaFinalizacao, MESCLA_ITENS_ERP } from "../_shared/pcp-integridade.mjs";
 // ============================================================================
 // pcp-mubisys — integracao com o ERP (substitui mubisys.js + mubisys-sync.mjs)
@@ -353,6 +354,7 @@ function mapearOS(o: any) {
   const numero = String(pick(o, "sequencial_ordem", "numero", "numeroOS", "codigo") || "");
   return {
     tipo: /retir/i.test(logistica) ? "interno" : "externo",
+    ...contextoLogistico({...o,logistica}),
     numero,
     // Situacao da O.S no ERP. E o que permite a BAIXA AUTOMATICA: quando o
     // pedido sai de producao la, ele nao pode continuar ocupando a mesa aqui.
@@ -464,6 +466,8 @@ function linhaEntregue(o: any) {
   return {
     numero: o.numero, cliente: o.cliente || "", servico: o.servico || "", tipo: o.tipo,
     data: o.dataEntregue || "", valor: o.valorTotal, previsao: o.previsaoEntrega || "",
+    ...(o.modalidadeERP ? {modalidadeERP:o.modalidadeERP} : {}),
+    ...(o.retrabalhoERP ? {retrabalhoERP:true, ...(o.origemERP ? {origemERP:o.origemERP} : {})} : {}),
   };
 }
 
@@ -886,6 +890,8 @@ function montarOSImportada(remoto: any) {
   if (remoto.valorTotal != null) os.valorTotal = remoto.valorTotal;
   if (remoto.tipo === "interno" || remoto.tipo === "externo") os.tipo = remoto.tipo;
   if (remoto.observacao) os.obsPCP = remoto.observacao;
+  // Origem comercial. Nunca copiar para retrabalho, causa, equipe ou execução.
+  for (const k of ["modalidadeERP","retrabalhoERP","origemERP"]) if(remoto[k])os[k]=remoto[k];
   if (remoto.instalacao) os.instalacao = Object.assign(os.instalacao, remoto.instalacao);
   // Item sem código ganha o da importação (E1); o que já tem fica com ele.
   if (Array.isArray(remoto.itens) && remoto.itens.length) os.itens = carimbarUidsERP(os.numero, remoto.itens);
@@ -1018,8 +1024,13 @@ async function gravarImportadas(sb: any, remotas: any[]) {
         // A situação do ERP anda sem somar ao rev: o pcp-sync a preserva contra a
         // cópia do aparelho, então ela não precisa (nem deve) virar conflito.
         const sit = atualizarSituacaoERP(r.registro, remoto.statusCarteira || remoto.statusERP, em);
-        if (!r.alteracoes.length && !sit) continue;
-        const registroNovo = sit || r.registro;
+        const sinais:any={};
+        if(!linha.registro.finalizadaEm){
+          for(const k of ["modalidadeERP","retrabalhoERP","origemERP"])
+            if(remoto[k] && remoto[k]!==linha.registro[k])sinais[k]=remoto[k];
+        }
+        if (!r.alteracoes.length && !sit && !Object.keys(sinais).length) continue;
+        const registroNovo = {...(sit || r.registro),...sinais};
         const {data, error} = await sb.from("pcp_registros")
           .update({registro:registroNovo, atualizado_em:carimboDaLinha(linha.atualizado_em)})
           .eq("colecao","os").eq("id",linha.id).eq("apagado",false)
@@ -1164,8 +1175,14 @@ async function reconciliarCarteira(sb: any, remotas: any[]) {
      marca erpSaiuDaCarteiraEm, e o card pede "ERP fechou: confirmar". Sem
      trabalho humano (o esqueleto que só o ERP preencheu), segue a baixa de
      sempre. A marca só é gravada uma vez: ela diz DESDE QUANDO. */
-  const arquivar = fora.filter((l:any) => !temTrabalhoHumano(l.registro));
-  const marcar = fora.filter((l:any) => temTrabalhoHumano(l.registro) && !l.registro.erpSaiuDaCarteiraEm);
+  // Uma saída da carteira não pode encerrar um retorno, uma entrega avulsa
+  // ou uma visita que a equipe já começou a documentar.
+  const revisar = (o:any) => temTrabalhoHumano(o) || o.retrabalhoERP || o.origemERP ||
+    ["propria","outra"].includes(o.modalidadeERP) || o.alocacao?.grupos?.length ||
+    o.entregaLancada || o.instalacaoOK || o.checkout?.confirmado || o.checkinGPS ||
+    o.fotosCheckinIds?.length || o.fotosRetornoIds?.length || o.erpSaiuDaCarteiraEm;
+  const arquivar = fora.filter((l:any) => !revisar(l.registro));
+  const marcar = fora.filter((l:any) => revisar(l.registro) && !l.registro.erpSaiuDaCarteiraEm);
   // Cópia recuperável antes da primeira alteração. Não apaga execução/equipe.
   const alvos = [...restaurar,...arquivar,...marcar];
   if (alvos.length) {
@@ -1176,7 +1193,12 @@ async function reconciliarCarteira(sb: any, remotas: any[]) {
   const marcarIds = new Set(marcar.map((l:any) => l.id));
   const diarioCarteira: any[] = [];
   for (const l of alvos) {
+    // Uma reentrada posterior à decisão humana exige revisão individual.
     const volta = numeros.has(String(l.registro.numero));
+    if (l.registro.resolucaoPontus?.semCredito ||
+        (volta && l.registro.finalizadaEm && (l.registro.entregaLancada || l.registro.instalacaoOK || l.registro.conferenciasEntrega?.length))) {
+      conflitos++; continue;
+    }
     const r = {...l.registro,rev:(Number(l.registro.rev)||0)+1,atualizadoEm:em,atualizadoPor:'Mubisys · conciliação de carteira'};
     if (volta) {
       // Reabrir baixa ERP ativa é distinto de recuperar uma exclusão da gestão.
@@ -1328,6 +1350,19 @@ Deno.serve(async (req: Request) => {
   const token = req.headers.get("x-token") ?? body.token;
   const ehMaquina = !!TOKEN && token === TOKEN;
   const action = body.action as string;
+  if (action === 'situacaoIndividual') {
+    if (!CRON_TOKEN || ehMaquina || cracha || body.token !== undefined || req.headers.get('x-token') !== CRON_TOKEN)
+      return resp({ error: 'Consulta interna do PCP.' }, 403);
+    const resultado = await consultarSituacaoIndividual(body, async (numero: string) => {
+      const c = await getCreds();
+      if (!c.publicKey || !c.accessToken) throw Error('Integração indisponível.');
+      return fetch(`${c.base}/${encodeURIComponent(c.publicKey)}/ordem-servico/numero/${encodeURIComponent(numero)}`, {
+        method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8500),
+        headers: { 'Access-Token': c.accessToken, Accept: 'application/json' },
+      });
+    });
+    return resp(resultado, resultado.numero ? 200 : 400);
+  }
   const ehCron = !!CRON_TOKEN && token === CRON_TOKEN && (action === "importar" || action === "baixaAuto" || action === "entreguesMes" || action === "pingERP" || action === "importarLote");
   if (!cracha && !ehMaquina && !ehCron) return resp({ error: "Entre no sistema.", semSessao: true }, 401);
 
@@ -1645,12 +1680,14 @@ Deno.serve(async (req: Request) => {
         const p = linha.valor;
         if (!p || !Array.isArray(p.os) || Number(p.v) < 2) continue;
         achados.add(mm);
-        let valor = 0, semValor = 0, instal = 0, retiradas = 0;
+        let valor = 0, semValor = 0, instal = 0, retiradas = 0, proprias = 0, outras = 0;
         let comPrazo = 0, noPrazo = 0, somaAtraso = 0, atrasadas = 0;
         for (const o of p.os) {
           const v = Number(o?.valor);
           if (Number.isFinite(v) && o?.valor !== null) valor += v; else semValor++;
-          if (o?.tipo === "interno") retiradas++; else instal++;
+          if (o?.modalidadeERP === "propria") proprias++;
+          else if (o?.modalidadeERP === "outra") outras++;
+          else if (o?.tipo === "interno") retiradas++; else instal++;
           /* O PRAZO VEM JUNTO porque a pergunta "como estamos indo" e a mesma:
              faturou quanto E entregou no prazo. So conta o que tem regua. */
           const prev = String(o?.previsao || "").slice(0, 10);
@@ -1663,7 +1700,7 @@ Deno.serve(async (req: Request) => {
         }
         linhas.push({
           mes: mm, valor: Math.round(valor * 100) / 100, os: p.os.length,
-          instalacoes: instal, retiradas, semValor,
+          instalacoes: instal, retiradas, semValor, ...(proprias ? {proprias} : {}), ...(outras ? {outras} : {}),
           comPrazo, noPrazo, atrasadas,
           mediaAtraso: atrasadas ? Math.round(somaAtraso / atrasadas * 10) / 10 : null,
           em: p.em, v: p.v,

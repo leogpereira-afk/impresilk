@@ -201,3 +201,17 @@ test('Cobertura. 100% do valor conhecido não significa mês completo se houver 
  const s=t.perfCoberturaLinhaHTML(xs);
  assert.match(s,/100% do valor conhecido/);assert.match(s,/2 registros com valor a confirmar/);
 });
+
+test('modalidades do Mubi não atribuem instalação, nem lançamento, por exclusão',()=>{
+ const t=montar();
+ const dados=['instalacao','retirada','propria','outra'].map((modalidadeERP,i)=>({
+   erp:{...ficha(String(i+1),10),modalidadeERP,tipo:i===1?'interno':'externo'},card:{equipe:[]},pendente:true}));
+ const r=t.acompanhamentoEntregas(dados).grupos;
+ for(const k of ['externo','interno','propria','outra','semEquipe','aLancar'])assert.equal(r[k].length,1,k);
+ assert.equal(r.todas.length,4);
+ for(const info of [{modalidadeERP:'propria'},{retrabalhoERP:true},{resolucaoPontus:{semCredito:true}}]){
+   const o={...baixa('100'),...info};
+   assert.equal(t.classificarEntregas([o]).aLancar.length,0);
+   assert.throws(()=>t.aplicarLancamento(o,{data:'2026-12-02'}));
+ }
+});

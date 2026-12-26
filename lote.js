@@ -272,7 +272,7 @@ const LOTE = (() => {
      agenda no dia e equipe, liberação ou saída. Retirada no balcão não tem
      volta. */
   function noDia(o, dia) {
-    if (!o || OPERACAO.interno(o)) return false;
+    if (!o || (o?.retrabalhoERP || o?.origemERP || ['propria','outra','retirada'].includes(o?.modalidadeERP)) || o.resolucaoPontus?.semCredito || ['retirada','baixa_administrativa'].includes(o.conferenciaERP?.classificacao) || OPERACAO.interno(o)) return false;
     if (!aberta(o)) return baixaERP(o) && !lancada(o) ? diaSugerido(o) === dia : diaLinha(o) === dia;
     return OPERACAO.diasAgenda(o).includes(dia) && !!(o.liberadoPCP || OPERACAO.equipe(o).length || o.horaSaida || o.saidaEm);
   }
@@ -604,6 +604,9 @@ const LOTE = (() => {
      entrega dos itens da O.S. aberta (via 'lote'); a conferência do que o
      celular declarou. */
   function montarGravacao(atual, l, g, rg) {
+    if ((atual?.retrabalhoERP || atual?.origemERP || ['propria','outra','retirada'].includes(atual?.modalidadeERP))) return {erro:'Revise a modalidade ou o retrabalho do Mubi antes do lançamento.'};
+    if (atual?.resolucaoPontus?.semCredito || ['retirada','baixa_administrativa'].includes(atual?.conferenciaERP?.classificacao))
+      return {erro:'Baixa já resolvida sem crédito. Atualize a lista.'};
     if (!objeto(atual)) return {erro: 'Esta O.S. não está mais neste aparelho.'};
     const f = faltasDaLinha(atual, l, g, rg);
     if (f.trava.length) return {erro: 'Falta: ' + f.trava.join(', ') + '.'};
