@@ -1,3 +1,4 @@
+import { resolverSituacao } from "./situacao-pontus.mjs";
 import { executarRotas } from "./rotas-dados.mjs";
 import { executarMapa } from "./rotas-provedor.mjs";
 import { demandasPCP } from "../_shared/pcp-demandas.mjs";
@@ -1008,7 +1009,7 @@ async function perfFonte(body:any, {estrito=true, reguaPerdas=REGRAS.REGUA_PERDA
     const rows=data || [];
     for(const row of rows) {
       const o=row.registro, fim=perfDia(o?.finalizadaEm);
-      if(["baixa_administrativa","retirada"].includes(o?.conferenciaERP?.classificacao)) continue;
+      if(o?.resolucaoPontus?.semCredito || ["baixa_administrativa","retirada"].includes(o?.conferenciaERP?.classificacao)) continue;
       if((!fim && !o?.conferenciasEntrega?.length) || o?.tipo==="interno") continue;
       /* A O.S. CANCELADA (F16), no ERP ou à mão pela gestão, não é entrega:
          sai da base. O hash do período aberto muda; a revisão selada é lida
@@ -1874,7 +1875,9 @@ Deno.serve(async (req: Request) => {
   const podarControle = (r:any) => {
     if(!r || gestaoVeTudo)return r;
     const limpo=(x:any):any=>Array.isArray(x)?x.map(limpo):x && typeof x==="object"?Object.fromEntries(Object.entries(x).filter(([k])=>!["porId","responsavelId"].includes(k)).map(([k,v])=>[k,limpo(v)])):x;
-    const out={...r};for(const campo of ["conferenciaERP","regularizacaoSaida","revisaoSolicitada","cicloRegistro","trabalhoCancelada"])if(out[campo])out[campo]=limpo(out[campo]);return out;
+    const out={...r};
+    if(out.resolucaoPontus)out.resolucaoPontus={semCredito:true};
+    for(const campo of ["conferenciaERP","regularizacaoSaida","revisaoSolicitada","cicloRegistro","trabalhoCancelada"])if(out[campo])out[campo]=limpo(out[campo]);return out;
   };
   const saidaBase = (r: any) => ehToqueNoNome ? podarToque(r) : gestaoVeTudo ? r : podarCarimbosF15(podarAlocacao(r));
 
@@ -2136,6 +2139,7 @@ Deno.serve(async (req: Request) => {
         if(error) throw new Error(error.message);
         const os=row?.registro;
         if(!os || row.apagado) return resp({error:"O.S. não encontrada."},404);
+        if(os.resolucaoPontus)return resp({error:"Situação resolvida sem crédito. Não lance nova entrega."},422);
         if(os.tipo==="interno" || cancelada(os)) return resp({error:"Esta O.S. não permite conferir entrega de instalação."},422);
         if(!body.entrega) {
           const {data:erp,error:err}=await sb.from("painel_ordens").select("numero,valor").eq("numero",String(os.numero || "")).limit(2);
@@ -3131,6 +3135,8 @@ Deno.serve(async (req: Request) => {
           if(morta)return await edicaoRecusada(morta, MSG_NUMERO_EXCLUIDO);
         }
         const existing = linhaAtual?.registro ?? null;
+        if(existing?.resolucaoPontus)return resp({error:"Esta baixa foi resolvida sem crédito. Solicite revisão à gestão.",definitivo:true},422);
+        delete os.resolucaoPontus; // Exclusivo de resolverSituacao, inclusive em O.S. nova.
         /* REENVIO DA MESMA GRAVAÇÃO. Com sinal ruim a O.S. chega e grava, mas a
            resposta não volta em 15 s; o aparelho reenvia o mesmo item com o rev
            antigo, e isso abria "Conflito de edição" com a versão do próprio
@@ -3992,6 +3998,68 @@ Deno.serve(async (req: Request) => {
         if(error)throw new Error(error.message);
         return resp({os:(data || []).map((r:any)=>saida(r.registro)),after:data?.length===100?data[99].id:null});
       }
+      case "resolverSituacao": {
+        // A consulta não grava. Mesmo ao confirmar, o servidor refaz a busca.
+        if(ehMaquina || ehToqueNoNome || !["admin","pcp"].includes(String(cracha?.papel||"")))
+          return resp({error:"Somente a gestão com conta pessoal."},403);
+        const id=String(body.osId||""), salvar=body.modo==="registrar";
+        if(!id || (!salvar && body.modo!=="consultar"))return resp({error:"Informe a O.S. e a operação."},400);
+        const {data:row,error}=await sb.from("pcp_registros").select("registro,apagado,atualizado_em")
+          .eq("colecao","os").eq("id",id).maybeSingle();
+        if(error || !row || row.apagado || !row.registro)return resp({error:"O.S. indisponível."},404);
+        const os=row.registro, numero=String(os.numero||"").trim();
+        if(!/^[1-9]\d{0,11}$/.test(numero) || id!=="mub-"+numero || os.id!==id || os.origemMubisys!==true ||
+           !os.finalizadaEm || os.baixaAutoERP?.status!=="FORA DA CARTEIRA ABERTA")
+          return resp({error:"Confirme a origem e a baixa automática da O.S."},422);
+        if(os.resolucaoPontus || body.rev==null || body.rev!==os.rev)
+          return resp({error:"Situação já resolvida ou ficha alterada. Atualize a O.S."},409);
+        const {data:vinculos,error:erroVinculo}=await sb.from("pcp_registros").select("id")
+          .eq("colecao","os").eq("apagado",false).eq("registro->>numero",numero).limit(2);
+        if(erroVinculo || vinculos?.length!==1 || vinculos[0].id!==id)
+          return resp({error:"A O.S. não tem uma ficha única no PCP. Revise o vínculo."},409);
+        const token=Deno.env.get("PCP_CRON_TOKEN");
+        if(!token)return resp({error:"A consulta individual do Mubi não está configurada."},503);
+        let consulta:any;
+        try {
+          const r=await fetch(SUPABASE_URL+"/functions/v1/pcp-mubisys",{
+            method:"POST",redirect:"error",signal:AbortSignal.timeout(10500),
+            headers:{"x-token":token,"Content-Type":"application/json"},
+            body:JSON.stringify({action:"situacaoIndividual",numero,erpId:os.erpId,empresaId:os.empresaId})
+          });
+          if(!r.ok)throw Error();
+          const info=await r.json();
+          if(info?.numero!==numero || !["cancelada","retirada","entregue","aberta","inconclusiva"].includes(info.situacao))throw Error();
+          consulta={numero,erpId:String(info.erpId||""),situacao:info.situacao};
+        }catch{return resp({error:"O Mubi não confirmou a consulta. Nenhuma alteração."},503);}
+        if(salvar && (body.consulta?.numero!==numero || body.consulta?.erpId!==consulta.erpId || body.consulta?.situacao!==consulta.situacao))
+          return resp({error:"A resposta mudou. Consulte o Mubi novamente."},409);
+        // Inclui entregas parciais, O.S. inteiras e revisões anteriores, ainda que
+        // a data do lançamento seja de um mês diferente da baixa automática.
+        const {data:selos,error:erroSelos}=await sb.from("pcp_registros")
+          .select("de:registro->>de,ate:registro->>ate,registros:registro->registros,inteiras:registro->inteiras")
+          .eq("colecao","performance_fechamentos").eq("apagado",false).limit(1000);
+        if(erroSelos || !selos || selos.length>=1000)return resp({error:"Não foi possível verificar os fechamentos."},503);
+        const dia=perfDia(os.finalizadaEm);
+        const fechada=!dia || selos.some((f:any)=>{
+          if(!perfDia(f.de)||!perfDia(f.ate)||f.ate<f.de||!Array.isArray(f.registros) ||
+             (f.de<=dia && dia<=f.ate))return true;
+          return [...f.registros,...(Array.isArray(f.inteiras)?f.inteiras:[])].some((v:any)=>
+            !v || v.osId===id || v.id===id || String(v.numero||"")===numero || String(v.id||"").startsWith(id+"::entrega:"));
+        });
+        const a=await autorAuditoria(),em=new Date().toISOString();
+        const decisao=resolverSituacao(os,{consulta,autor:{por:a.nome,porId:a.porId},em,fechada,
+          motivo:salvar?body.motivo:"Prévia da consulta individual"});
+        if(!salvar)return resp({ok:true,consulta,impedimento:decisao.erro||""});
+        if(decisao.erro || !decisao.registro)return resp({error:decisao.erro||"Confira os dados."},422);
+        const gravar={...decisao.registro,rev:Number(os.rev)+1,atualizadoPor:a.nome,atualizadoEm:em};
+        const {data:salva,error:erro}=await sb.from("pcp_registros").update({registro:gravar,
+          atualizado_em:new Date(Math.max(Date.now(),Date.parse(row.atualizado_em)+1||0)).toISOString()})
+          .eq("colecao","os").eq("id",id).eq("apagado",false).eq("atualizado_em",row.atualizado_em).select("id");
+        if(erro || salva?.length!==1)return resp({error:"A gravação não foi confirmada. Atualize a O.S."},409);
+        await auditar(id,"controle-entrega",{campos:["resolucaoPontus"],antes:{resolucaoPontus:null},
+          depois:{resolucaoPontus:gravar.resolucaoPontus}},numero);
+        return resp({ok:true,os:saida(gravar)});
+      }
       case "controleEntrega": {
         const gestao=!ehMaquina && !ehToqueNoNome && ["admin","pcp"].includes(String(cracha?.papel || ""));
         if(!gestao && body.tipo!=="solicitarRevisao")return resp({error:"Conferência e regularização só para admin e PCP."},403);
@@ -4019,6 +4087,7 @@ Deno.serve(async (req: Request) => {
           if(!/^\d{4}-\d{2}-\d{2}$/.test(prazo) || !Number.isFinite(Date.parse(prazo)) || new Date(prazo).toISOString().slice(0,10)!==prazo || evidencia.length<5 || evidencia.length>1000)return resp({error:"Informe prazo válido e evidência ou última informação (5 a 1000 caracteres)."},422);
           Object.assign(evento,{responsavelId:p.responsavelId,responsavelNome:pessoa.nome,prazo,evidencia});
           if(body.tipo==="erp") {
+            if(os.resolucaoPontus)return resp({error:"Situação já resolvida sem crédito."},422);
             campo="conferenciaERP";
             if(!os.baixaAutoERP && !os.erpComSaldo && !os.erpSaiuDaCarteiraEm && !os.conferenciaERP)return resp({error:"Esta O.S. não tem baixa ERP a conferir."},422);
             if(!["total","parcial","retirada","baixa_administrativa","divergencia"].includes(p.classificacao))return resp({error:"Selecione a classificação da diferença."},422);

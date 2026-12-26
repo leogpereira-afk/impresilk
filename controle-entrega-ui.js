@@ -60,6 +60,45 @@ function abrirFichaNoValorItem(osId) {
   }, 60);
   return true;
 }
+function botaoSituacaoPontus(os) {
+  if(!controleGestao() || os?.baixaAutoERP?.status!=='FORA DA CARTEIRA ABERTA' || !os.finalizadaEm)return '';
+  const r=os.resolucaoPontus;
+  if(r)return `<p>O Mubi indica situação ${esc(r.situacao)}. Sem crédito de pontos ou comissão. ${esc(r.por)} em ${esc(r.em)}. ${esc(r.motivo)}</p>`;
+  return `<button type="button" class="btn-ghost btn-sm" data-controle="situacao" data-controle-os="${esc(os.id)}">Resolver situação</button>`;
+}
+async function consultarPontus(os) {
+  const osId=os.id;
+  if(!controleGestao() || controlePendente(osId) ||
+    (typeof _modalDraft!=='undefined' && _modalDraft?.id===osId && typeof _modalDirty!=='undefined' && _modalDirty))
+    throw Error('Use sua conta de gestão e sincronize as alterações da ficha antes de consultar.');
+  const base={action:'resolverSituacao',osId,rev:os.rev};
+  const titulo='Resolver situação da O.S. '+os.numero;
+  const d=perfDialog(titulo,'<p role="status">Consultando esta O.S. no Mubisys…</p>');
+  const espera=d.querySelector('[role="status"]');
+  let r;
+  try {
+    r=await STORE.api({...base,modo:'consultar'});
+    if(!r?.ok || !r.consulta)throw Error(r?.error || 'Consulta indisponível.');
+  } catch(e){espera.textContent=perfErroTxt(e);return;}
+  if(!espera.isConnected || !d.open)return;
+  const c=r.consulta;
+  const resumo=`<p>O Mubi indica situação ${esc(c.situacao)}. O registro informa a situação da baixa. Não confirma instalação, não lança entrega e não gera pontos ou comissão.</p>`;
+  if(r.impedimento || !['cancelada','retirada','entregue'].includes(c.situacao)){
+    espera.textContent='O Mubi indica situação '+c.situacao+'. '+(r.impedimento||'Confira a origem.')+' Nada foi alterado.';
+    return;
+  }
+  d.innerHTML=d.querySelector('.perf-dialog-head').outerHTML+resumo+`<form>
+    <p>Registre apenas se não houver entrega ou trabalho a pontuar. A baixa sairá da fila e novos lançamentos ficarão bloqueados.</p>
+    <label>Motivo e evidência<textarea name="motivo" required minlength="15" maxlength="500"></textarea></label>
+    <p role="status"></p><button type="submit" class="btn-primary">Registrar sem crédito</button>
+    </form>`;
+  d.querySelector('[aria-label="Fechar edição"]').onclick=()=>d.close();
+  d.querySelector('textarea').focus();
+  d.querySelector('form').onsubmit=async e=>{
+    e.preventDefault();
+    await controleSalvar({...base,modo:'registrar',consulta:c,motivo:new FormData(e.target).get('motivo')},d).catch(()=>{});
+  };
+}
 function controleEntregaHTML(os) {
   const botao=(tipo,texto)=>`<button type="button" class="btn-ghost btn-sm" data-controle="${tipo}" data-controle-os="${esc(os.id)}">${texto}</button>`;
   const gestao=controleGestao(), erp=os.conferenciaERP, saida=os.regularizacaoSaida;
@@ -73,8 +112,9 @@ function controleEntregaHTML(os) {
     ${saida?`<p>Saída ${saida.situacao==='regularizada'?'regularizada':'em conferência'} · ${esc(saida.responsavelNome)} · prazo ${esc(saida.prazo)}<br>${esc(saida.evidencia)}<br>Motivo: ${esc(saida.motivo)} · ${esc(saida.por)} · ${esc(saida.em)}</p>`:''}
     ${(os.revisaoSolicitada || []).map(r=>`<p>Revisão solicitada: ${esc(r.motivo)} · ${esc(r.por)} · ${esc(r.em)}</p>`).join('')}
     ${pendValor}
+    ${botaoSituacaoPontus(os)}
     ${gestao&&typeof confRevisoesHTML==='function'?confRevisoesHTML(os):''}
-    ${gestao?`${conferirNaFichaAcima?'<p class="text-muted">O botão "Conferir itens e equipe" fica acima, junto dos itens.</p>':`<button type="button" class="btn-ghost btn-sm" data-controle="itens" data-controle-secao="acompanhamento" data-controle-os="${esc(os.id)}">Conferir itens e equipe</button>`}${os.baixaAutoERP || os.erpComSaldo || os.erpSaiuDaCarteiraEm || os.conferenciaERP?botao('erp','Classificar baixa ERP'):''}${os.saidaEm || os.horaSaida?botao('saida','Regularizar saída antiga'):''}`:botao('solicitarRevisao','Solicitar revisão à gestão')}
+    ${os.resolucaoPontus?'':gestao?`${conferirNaFichaAcima?'<p class="text-muted">O botão "Conferir itens e equipe" fica acima, junto dos itens.</p>':`<button type="button" class="btn-ghost btn-sm" data-controle="itens" data-controle-secao="acompanhamento" data-controle-os="${esc(os.id)}">Conferir itens e equipe</button>`}${os.baixaAutoERP || os.erpComSaldo || os.erpSaiuDaCarteiraEm || os.conferenciaERP?botao('erp','Classificar baixa ERP'):''}${os.saidaEm || os.horaSaida?botao('saida','Regularizar saída antiga'):''}`:botao('solicitarRevisao','Solicitar revisão à gestão')}
     ${botao('fotos','Horários das fotos')}
     <p>Hora da foto, anexo e recebimento são registros separados. Nenhum deles preenche automaticamente saída ou retorno.</p></details>`;
 }
@@ -108,6 +148,7 @@ async function controleEditar(osId,tipo) {
   if(tipo==='itens')return conferirItensEntrega(osId);
   if(tipo==='fotos')return controleFotos(osId);
   const os=STORE.getOS(osId) || (STORE.historico?.() || []).find(o=>o.id===osId);if(!os)throw new Error('Atualize a O.S. antes de conferir.');
+  if(tipo==='situacao')return consultarPontus(os);
   const simples=tipo==='solicitarRevisao',campo=tipo==='erp'?'conferenciaERP':'regularizacaoSaida',ant=os[campo] || {};
   const pessoas=(OPERACAO.dadosPessoas().pessoas || []).filter(p=>p.id && !p.idRepetido && !p.desligado && p.ativo!==false && !OPERACAO.idRepetido(p.id));
   const d=perfDialog(simples?'Solicitar revisão à gestão':tipo==='erp'?'Classificar baixa do ERP':'Regularizar saída antiga',`<p>O.S. ${esc(os.numero)} · ${esc(os.cliente)}</p><p>${tipo==='erp'?'Classificar não altera itens, data física ou comissão. Entrega total e parcial exigem conferência dos itens.':tipo==='saida'?'A última saída registrada será preservada. Regularizar retira a pendência de equipe na rua sem inventar um retorno ou duração.':'O pedido mantém o registro e será visível para a gestão na ficha.'}</p><form>
@@ -151,7 +192,7 @@ const FILA_MOTIVOS = {aLancar:'Baixa do ERP a lançar', erpFechou:'O ERP fechou 
 function filaDiaria(todas, hoje = OPERACAO.dia(new Date())) {
   const lista = (todas || []).filter(o => o && typeof o === 'object');
   const parados = d => d ? Math.max(0, Math.round((Date.parse(hoje + 'T12:00:00Z') - Date.parse(d + 'T12:00:00Z')) / 864e5)) : 0;
-  const fora = o => OPERACAO.interno(o) || (typeof OPERACAO.cancelada === 'function' && OPERACAO.cancelada(o));
+  const fora = o => o.resolucaoPontus?.semCredito || OPERACAO.interno(o) || (typeof OPERACAO.cancelada === 'function' && OPERACAO.cancelada(o));
   const classificada = o => !!(o.conferenciaERP && o.conferenciaERP.classificacao && o.conferenciaERP.classificacao !== 'divergencia');
   const out = new Map();
   const poe = (o, tipo, desde) => {

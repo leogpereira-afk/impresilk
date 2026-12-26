@@ -295,6 +295,11 @@ function erpAntesDoCorte(o) {
 function classificarEntregas(lista) {
   const r = { retiradas: [], instalacoes: [], aLancar: [], canceladas: [] };
   for (const o of lista || STORE.getAllOS()) {
+    if (o.resolucaoPontus?.semCredito) {
+      if (o.resolucaoPontus.situacao==='cancelada') r.canceladas.push(o);
+      if (o.resolucaoPontus.situacao==='retirada') r.retiradas.push(o);
+      continue;
+    }
     // Cache misto (operacao.js de antes da F16 com este casa.js): sem a função, ninguém é cancelada.
     if (typeof OPERACAO.cancelada === 'function' && OPERACAO.cancelada(o)) {
       r.canceladas.push(o);
@@ -2061,7 +2066,7 @@ function filaLancarHTML(aLancar, f, hoje, historico = null) {
           ${comEquipe ? `<td class="ent-fila-tec${eq ? '' : ' vazio'}">${eq ? esc(eq) : '<span class="ent-fila-traco" title="Sem equipe na O.S.">—</span>'}</td>` : ''}
           <td class="ent-fila-baixa">${dataBR(d)} <small class="ent-fila-idade${idade !== null && idade >= FILA_LANCAR_VELHA ? ' velha' : ''}">${idadeTxtCasa(idade)}</small>${fora ? ' <small class="text-muted ent-fila-fora">fora do período</small>' : ''}</td>
           ${verValor ? `<td class="num ent-fila-valor">${valorOk(v) ? dinheiroCasa(Number(v)) : '<span class="badge sem-valor">sem valor</span>'}</td>` : ''}
-          <td class="ent-fila-acao"><button type="button" class="btn-ghost btn-sm" data-controle="erp" data-controle-os="${esc(os.id)}">Classificar / revisar</button><small>${esc(os.conferenciaERP ? (CONTROLE_CLASSIFICACOES[os.conferenciaERP.classificacao]+' · '+os.conferenciaERP.responsavelNome+' · prazo '+os.conferenciaERP.prazo) : 'Sem responsável confirmado')}</small><button type="button" class="btn-ghost btn-sm edit-only ent-fila-lancar" data-lancar-os="${esc(os.id)}"${historico?.lendo&&historico.revisoes.has(os.id)?' disabled aria-busy="true" title="Consultando o histórico desta O.S."':''} aria-label="Lançar a entrega da O.S ${esc(os.numero || '')}">Lançar</button></td>
+          <td class="ent-fila-acao">${typeof botaoSituacaoPontus==='function'?botaoSituacaoPontus(os):''}<button type="button" class="btn-ghost btn-sm" data-controle="erp" data-controle-os="${esc(os.id)}">Classificar / revisar</button><small>${esc(os.conferenciaERP ? (CONTROLE_CLASSIFICACOES[os.conferenciaERP.classificacao]+' · '+os.conferenciaERP.responsavelNome+' · prazo '+os.conferenciaERP.prazo) : 'Sem responsável confirmado')}</small><button type="button" class="btn-ghost btn-sm edit-only ent-fila-lancar" data-lancar-os="${esc(os.id)}"${historico?.lendo&&historico.revisoes.has(os.id)?' disabled aria-busy="true" title="Consultando o histórico desta O.S."':''} aria-label="Lançar a entrega da O.S ${esc(os.numero || '')}">Lançar</button></td>
         </tr>`;
     };
     const botaoOrdem = (v, rot) => `<button type="button" class="btn-ghost btn-sm ${ordem === v ? 'active' : ''}" data-ent-fila-ordem="${v}" aria-pressed="${ordem === v}">${rot}</button>`;
@@ -2511,6 +2516,7 @@ function renderEntregas() {
     if (!card) return { rotulo: 'fora do PCP', classe: 'st-aguardando_producao', dica: 'O ERP entregou, mas esta O.S nunca passou pelo PCP' };
     if (typeof OPERACAO.cancelada === 'function' && OPERACAO.cancelada(card)) return { rotulo: 'cancelada', classe: 'st-aguardando_producao', dica: 'Cancelada no PCP: ' + (((typeof OPERACAO.cancelamentoDe === 'function' && OPERACAO.cancelamentoDe(card)) || {}).motivo || '') };
     if (card.conferenciasEntrega?.length && typeof CONFERENCIA_ENTREGA!=='undefined') return {rotulo:CONFERENCIA_ENTREGA.estado(card).rotulo,classe:'st-confirmada',dica:CONFERENCIA_ENTREGA.estado(card).resumo};
+    if (card.resolucaoPontus?.semCredito) return {rotulo:'Sem crédito',classe:'st-aguardando_producao',dica:'Situação registrada sem pontos ou comissão'};
     if (card.conferenciaERP?.classificacao==='baixa_administrativa') return {rotulo:'Baixa administrativa',classe:'st-aguardando_producao',dica:'Sem entrega física ou comissão atribuída pela classificação'};
     if (OPERACAO.entregaLancadaValida(card)) return { rotulo: 'lançada', classe: 'st-confirmada', dica: 'Baixa do ERP lançada à mão por ' + (card.entregaLancada.por || '') };
     if (registradas.has(n)) return { rotulo: 'registrada', classe: 'st-confirmada', dica: 'Entrega registrada no PCP' };

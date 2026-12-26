@@ -1,3 +1,4 @@
+import { consultarSituacaoIndividual } from "./situacao-os.mjs";
 import { atualizarOrigemERP, atualizarSituacaoERP, temTrabalhoHumano, motivoAgendaViva, carimbarUidsERP, decisaoBaixaERP, marcarErpComSaldo, entradaAuditoria, AUTOR_MAQUINA, diffBaixa, diffReimportacao, mudancasERPDepoisDaFinalizacao, MESCLA_ITENS_ERP } from "../_shared/pcp-integridade.mjs";
 // ============================================================================
 // pcp-mubisys — integracao com o ERP (substitui mubisys.js + mubisys-sync.mjs)
@@ -1176,6 +1177,8 @@ async function reconciliarCarteira(sb: any, remotas: any[]) {
   const marcarIds = new Set(marcar.map((l:any) => l.id));
   const diarioCarteira: any[] = [];
   for (const l of alvos) {
+    // Uma reentrada posterior à decisão humana exige revisão individual.
+    if (l.registro.resolucaoPontus?.semCredito) { conflitos++; continue; }
     const volta = numeros.has(String(l.registro.numero));
     const r = {...l.registro,rev:(Number(l.registro.rev)||0)+1,atualizadoEm:em,atualizadoPor:'Mubisys · conciliação de carteira'};
     if (volta) {
@@ -1328,6 +1331,19 @@ Deno.serve(async (req: Request) => {
   const token = req.headers.get("x-token") ?? body.token;
   const ehMaquina = !!TOKEN && token === TOKEN;
   const action = body.action as string;
+  if (action === 'situacaoIndividual') {
+    if (!CRON_TOKEN || ehMaquina || cracha || body.token !== undefined || req.headers.get('x-token') !== CRON_TOKEN)
+      return resp({ error: 'Consulta interna do PCP.' }, 403);
+    const resultado = await consultarSituacaoIndividual(body, async (numero: string) => {
+      const c = await getCreds();
+      if (!c.publicKey || !c.accessToken) throw Error('Integração indisponível.');
+      return fetch(`${c.base}/${encodeURIComponent(c.publicKey)}/ordem-servico/numero/${encodeURIComponent(numero)}`, {
+        method: 'GET', redirect: 'error', signal: AbortSignal.timeout(8500),
+        headers: { 'Access-Token': c.accessToken, Accept: 'application/json' },
+      });
+    });
+    return resp(resultado, resultado.numero ? 200 : 400);
+  }
   const ehCron = !!CRON_TOKEN && token === CRON_TOKEN && (action === "importar" || action === "baixaAuto" || action === "entreguesMes" || action === "pingERP" || action === "importarLote");
   if (!cracha && !ehMaquina && !ehCron) return resp({ error: "Entre no sistema.", semSessao: true }, 401);
 
