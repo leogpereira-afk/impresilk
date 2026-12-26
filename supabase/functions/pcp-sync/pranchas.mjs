@@ -1,5 +1,7 @@
 // Pranchas do PCP. O chamador autentica a sessão e lê/grava blobs em armazenamento privado.
 // Não usar campos de aprovação, digest ou destino vindos de uma visão filtrada como autoridade.
+import {acessoDesign215,grupoJPG215,referencia215,setorDoRoteiro215} from './design215.mjs'
+
 const falha = m => { throw new Error(m) }
 const exigir = (v,m) => { if (!v) falha(m) }
 const texto = v => typeof v === 'string' ? v.trim() : ''
@@ -9,9 +11,9 @@ const grupos = ['Produção','Instalação']
 const pertence = (s,r) => r && (!r.empresa || r.empresa === s.empresa)
 const sessao = (s,c) => !!(idOk(s?.empresa) && idOk(c?.id) && pertence(s,c))
 const escopo = (c,t) => Array.isArray(c?.escopo) && c.escopo.includes(t.setorId)
-const poder = c => c?.pcp === true && !c.posto
-const gestao = c => c?.gestao === true && !c.posto
-const alçada = (c,t) => !c.posto && c.aprova === true && escopo(c,t)
+const poder = c => c?.pcp === true && !c.posto && !c.design
+const gestao = c => c?.gestao === true && !c.posto && !c.design
+const alçada = (c,t) => !c.posto && !c.design && c.aprova === true && escopo(c,t)
 const unico = (lista,id) => {
   if (!Array.isArray(lista)) return
   const a = lista.filter(x => x?.id === id)
@@ -35,8 +37,17 @@ const loteOk = (s,p) => {
 // Identidade imutável de cada destino. Um remanejamento de equipe ou visita invalida o selo anterior.
 function destino(s,p,t) {
   if (!pertence(s,t) || !idOk(t.id) || !idOk(t.setorId) || cancelada(t) ||
-      p.osId!==t.osId || p.itemId!==t.itemId || p.grupo!==t.grupo || !grupos.includes(p.grupo)) return null
-  if (Array.isArray(s.setores) && !pertence(s,unico(s.setores,t.setorId))) return null
+      p.osId!==t.osId || p.itemId!==t.itemId) return null
+  if (referencia215(p.grupo)) {
+    // Uma referência na fila de planejamento não ganha selo nem cria uma visita.
+    if (t.grupo!=='' || p.grupo!==grupoJPG215(t) || t.visitaId || t.equipeId || !setorDoRoteiro215(s,t)) return null
+  } else {
+    if (p.grupo!==t.grupo || !grupos.includes(p.grupo)) return null
+    // Só o endereçamento do JPG usa os demais setores do roteiro. A alçada e
+    // a leitura no posto continuam vinculadas ao setor físico e à tarefa.
+    if (Array.isArray(s.setores) && !pertence(s,unico(s.setores,t.setorId)) &&
+        !(t.grupo==='Produção' && setorDoRoteiro215(s,t))) return null
+  }
   if (t.grupo==='Instalação') {
     const v = unico(s.visitas,t.visitaId)
     if (!idOk(t.visitaId) || !idOk(t.equipeId) || !pertence(s,v) || v.osId!==t.osId || v.equipeId!==t.equipeId ||
@@ -57,7 +68,7 @@ function assinaturaValida(p,d) {
     Object.keys(d).every(k=>a.destino?.[k]===d[k]) && idOk(a.autor) && texto(a.nome) && texto(a.funcao) && Number.isFinite(a.em))
 }
 function aprovada(s,p,t) {
-  return !!(ativa(p) && p.empresa===s.empresa && idOk(p.blobId) && conferir(s,p,t) &&
+  return !!(!referencia215(p.grupo) && ativa(p) && p.empresa===s.empresa && idOk(p.blobId) && conferir(s,p,t) &&
     assinaturaValida(p,chave(p,t.id)) && loteOk(s,p))
 }
 export function liberada(s,tarefa) {
@@ -81,9 +92,14 @@ function podeNoPosto(s,c,t) {
 function permitidos(s,p,c) {
   if (!sessao(s,c) || !ativa(p) || p.empresa!==s.empresa || !digestOk(p.digest) || !idOk(p.blobId) ||
       !metadados(s,p.osId,p.itemId)) return []
+  if (c.design && (!acessoDesign215(s,c,p.osId) || p.grupo==='Instalação')) return []
   return p.tarefas.filter(id=>{
     const t=unico(s.tarefas,id)
     if (poder(c)||gestao(c)) return true
+    if (c.design) return !!(t && pertence(s,t) && !cancelada(t) && t.osId===p.osId &&
+      t.itemId===p.itemId && grupoJPG215(t)===p.grupo && setorDoRoteiro215(s,t) &&
+      (!referencia215(p.grupo)||!t.visitaId&&!t.equipeId))
+    if (referencia215(p.grupo)) return false
     if (!t || !conferir(s,p,t)) return false
     if (alçada(c,t)) return true
     return podeNoPosto(s,c,t) && aprovada(s,p,t)
@@ -97,6 +113,7 @@ export function podeLer(s,prancha,ctx) {
 }
 function estadoDestino(s,p,t) {
   if (!conferir(s,p,t)) return 'Revalidar destino'
+  if (referencia215(p.grupo)) return 'Referência de planejamento'
   const a=selo(p,t.id)
   if (a?.decisao==='Aprovado' && assinaturaValida(p,chave(p,t.id))) return loteOk(s,p)?'Aprovado':'Envio incompleto'
   return a?.decisao==='Devolvido' || a?.decisao==='Revogado' ? a.decisao : 'Aguardando aprovação'
@@ -122,9 +139,12 @@ export function visiveis(s,ctx) {
     const v={id,osId,itemId,grupo,tarefas,versao,revisao,nome,ordem,principal,aprovadas,selos,estados,motivos,
       aprovada:aprovadas.length===tarefas.length,
       estado:new Set(Object.values(estados)).size===1?estados[tarefas[0]]:'Aprovação parcial'}
-    if (poder(ctx)) {
+    if (ctx.design&&p.tarefas.length!==tarefas.length) v.reverDestinos215=true
+    if (poder(ctx)||ctx.design) {
       v.digest=p.digest
       if (p.envio && !loteOk(s,p)) v.envio={...p.envio}
+    }
+    if (poder(ctx)) {
       v.historico=(p.historico||[]).map(e=>({acao:e.acao,nome:e.nome,em:e.em,revisao:e.revisao}))
       v.impactos=[...(p.impactos||[])]
     }
@@ -161,15 +181,16 @@ function validarEnvio(s,p,cmd,c) {
     'Esse envio já foi processado ou pertence a outro lote. Atualize os dados.')
   p.envio={id,total,posicao,autor:c.id}
 }
-function validarBlob(s,p,cmd) {
+function validarBlob(s,p,cmd,c) {
   exigir(idOk(cmd.blobId)&&digestOk(cmd.digest),'JPG sem conteúdo validado no servidor.')
   exigir(!s.pranchas.some(b=>b.blobId===cmd.blobId&&(b.empresa!==s.empresa||b.digest!==cmd.digest)),'Conteúdo incompatível com o arquivo registrado.')
-  const repetido=s.pranchas.find(b=>ativa(b)&&b.empresa===s.empresa&&b.digest===cmd.digest&&b.osId===p.osId)
-  if (repetido) {
-    exigir(repetido.id!==p.id,'O conteúdo é o mesmo da revisão vigente.')
+  const iguais=s.pranchas.filter(b=>ativa(b)&&b.empresa===s.empresa&&b.digest===cmd.digest&&b.osId===p.osId)
+  const repetido=unico(iguais,cmd.reaproveitarId)
+  if (iguais.length) {
+    exigir(!iguais.some(b=>b.id===p.id),'O conteúdo é o mesmo da revisão vigente.')
     exigir(!s.pranchas.some(b=>ativa(b)&&b.empresa===s.empresa&&b.digest===cmd.digest&&b.osId===p.osId&&
       b.itemId===p.itemId&&b.grupo===p.grupo),'Esse JPG já existe para o item. Reaproveite a prancha ajustando os destinos.')
-    exigir(cmd.reaproveitarId===repetido.id,'JPG já utilizado na O.S. Confirme o reaproveitamento do arquivo.')
+    exigir(repetido&&(!c.design||permitidos(s,repetido,c).length),'JPG já utilizado na O.S. Confirme o reaproveitamento do arquivo.')
   } else exigir(!cmd.reaproveitarId,erros.atual)
   p.blobId=repetido?.blobId||cmd.blobId
   p.digest=cmd.digest
@@ -177,7 +198,7 @@ function validarBlob(s,p,cmd) {
 function dadosDecisao(s,p,cmd,c) {
   const ids=lista(cmd.tarefas)
   const acao={'jpg.aprovar':'Aprovado','jpg.devolver':'Devolvido','jpg.revogar':'Revogado'}[cmd.tipo]
-  exigir(texto(c.nome)&&texto(c.funcao)&&acao,erros.acesso)
+  exigir(!referencia215(p.grupo)&&!c.design&&texto(c.nome)&&texto(c.funcao)&&acao,erros.acesso)
   exigir(loteOk(s,p),'Conclua o envio do lote antes de decidir.')
   if (acao!=='Aprovado') exigir(motivosValidos.includes(cmd.motivo),'Selecione um motivo da lista.')
   for (const id of ids) {
@@ -197,15 +218,38 @@ function mapearImpacto(s,p,ids) {
   p.impactos=[...new Set([...(p.impactos||[]),...tocadas])]
 }
 function destinoDoEvento(p) {return p.destinos.map(d=>({...d}))}
+function validarDesign(s,c,cmd) {
+  const enviar=cmd.tipo==='jpg.enviar'
+  const p=enviar?cmd:unico(s.pranchas,cmd.id)
+  const negar=m=>{throw Object.assign(Error(m),{status:403})}
+  if (!p||!acessoDesign215(s,c,p.osId)||(!enviar&&(!ativa(p)||p.empresa!==s.empresa))||
+      p.grupo==='Instalação'||(cmd.osId!=null&&cmd.osId!==p.osId)||(cmd.itemId!=null&&cmd.itemId!==p.itemId))
+    negar(erros.acesso)
+  const atuais=enviar?[]:lista(p.tarefas)
+  const novos=enviar||cmd.tipo==='jpg.destinos'?lista(cmd.tarefas):atuais
+  // O arquivo continua no lote ao mudar de destino. Removê-lo na simulação
+  // ocultaria a liberação de outros arquivos do mesmo lote já aprovados.
+  const simulado=cmd.tipo==='jpg.destinos'?{...s,pranchas:s.pranchas.map(b=>b===p?{...b,tarefas:novos}:b)}:null
+  for (const id of new Set([...atuais,...novos])) {
+    const t=unico(s.tarefas,id)
+    if (!destino(s,p,t)||!setorDoRoteiro215(s,t)||t.estado==='concluida'||t.fim!=null)
+      negar('Este destino está encerrado ou indisponível para o Design. Consulte o PCP.')
+    // Retirar o único arquivo pendente de uma fila com outro já aprovado
+    // equivaleria a liberar a tarefa. Essa decisão continua com o PCP.
+    if (!novos.includes(id)&&!liberada(s,t)&&liberada(simulado,t))
+      negar('Retirar este destino liberaria a tarefa. Solicite a revisão do PCP.')
+  }
+}
 export function alterarPranchas(s,cmd,ctx) {
   const c=ctx,tipo=cmd?.tipo
   exigir(sessao(s,c)&&Number.isFinite(c.agora)&&!c.posto&&Array.isArray(s.pranchas),erros.acesso)
   const gerencia=['jpg.enviar','jpg.revisar','jpg.destinos','jpg.ordenar'].includes(tipo)
-  exigir(gerencia?poder(c):(['jpg.aprovar','jpg.devolver','jpg.revogar'].includes(tipo)&&c.aprova===true),erros.acesso)
+  if (c.design && gerencia) validarDesign(s,c,cmd)
+  else exigir(gerencia?poder(c):(!c.design&&['jpg.aprovar','jpg.devolver','jpg.revogar'].includes(tipo)&&c.aprova===true),erros.acesso)
   let p,anterior,acao,ids=[],motivo='',referencia=''
   const autor={autor:c.id,nome:texto(c.nome),funcao:texto(c.funcao),em:c.agora}
   if (tipo==='jpg.enviar') {
-    exigir(idOk(cmd.osId)&&idOk(cmd.itemId)&&grupos.includes(cmd.grupo)&&metadados(s,cmd.osId,cmd.itemId),erros.destino)
+    exigir(idOk(cmd.osId)&&idOk(cmd.itemId)&&(grupos.includes(cmd.grupo)||s.piloto===true&&referencia215(cmd.grupo))&&metadados(s,cmd.osId,cmd.itemId),erros.destino)
     const nome=texto(cmd.nome)
     exigir(nome&&nome.length<=100&&!/[\x00-\x1f\x7f]/.test(nome),'Nome de prancha inválido.')
     p={id:crypto.randomUUID(),empresa:s.empresa,osId:cmd.osId,itemId:cmd.itemId,grupo:cmd.grupo,nome,
@@ -213,7 +257,7 @@ export function alterarPranchas(s,cmd,ctx) {
       selos:Object.create(null),historico:[],impactos:[]}
     p.destinos=destinos(s,p,cmd.tarefas)
     p.tarefas=p.destinos.map(d=>d.id)
-    validarBlob(s,p,cmd)
+    validarBlob(s,p,cmd,c)
     validarEnvio(s,p,cmd,c)
     acao='Enviado'
   } else {
@@ -222,7 +266,7 @@ export function alterarPranchas(s,cmd,ctx) {
     exigir(anterior.versao===cmd.versao,erros.atual)
     p={...anterior,versao:anterior.versao+1,selos:Object.assign(Object.create(null),anterior.selos)}
     if (tipo==='jpg.revisar') {
-      validarBlob(s,p,cmd)
+      validarBlob(s,p,cmd,c)
       p.destinos=destinos(s,p,p.tarefas)
       p.id=crypto.randomUUID()
       p.anteriorId=anterior.id

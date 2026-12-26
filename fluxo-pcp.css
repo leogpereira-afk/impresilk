@@ -1523,3 +1523,39 @@ dialog.fx.fx-jpg.jp-view .jp-fit img{background:white}
  .fx :is(.i214-painel,.i214-ficha) .fx-btn{min-height:44px}
  .fx .i214-ficha .i214-lista{grid-template-columns:minmax(0,1fr);gap:6px}
 }
+
+/* Autoria no quadro, no histórico e na delegação de arquivos */
+.fx .t215-base,.fx .t215-firmas,.fx .t215-firma{display:flex;align-items:center;flex-wrap:wrap;gap:10px 22px}
+.fx .t215-base,.fx .t215-design,.fx .t215-modal>.t215-firmas{padding:12px 16px;border-radius:12px;border:1px solid var(--fx-borda);background:#fff;margin:8px 0}
+.fx .t215-base>.fx-btn{margin-left:auto}
+.fx .t215-firma{flex:1 1 210px;gap:9px;flex-wrap:nowrap;min-width:0}
+.fx .t215-firma :is(img,i){width:32px;height:32px;flex:none;object-fit:cover;border-radius:50%;background:#e2e8ff;color:#313b93;display:grid;place-items:center;font-style:normal;font-weight:750}
+.fx .t215-firma :is(small,b),.fx .t215-metas :is(small,b){display:block;overflow-wrap:anywhere}
+.fx .t215-firma small,.fx .t215-card span,.fx .t215-metas small,.fx .t215-dupla span,.fx .t215-modal p{color:var(--fx-sub)}
+.fx .t215-card{border-top:1px solid var(--fx-borda);margin-top:6px;padding-top:6px;font-size:12px;line-height:1.4}
+.fx .t215-card>div,.fx .t215-dupla>div>div{display:flex;align-items:baseline;justify-content:space-between;gap:6px;overflow-wrap:anywhere;padding:2px 0}
+.fx .t215-card b,.fx .t215-dupla b{text-align:right;max-width:60%;min-width:0}
+.fx .t215-card .fx-link{font-size:12px;font-weight:650;color:var(--fx-roxo);min-height:34px}
+.fx dialog:has(.t215-modal){max-width:min(750px,94vw);max-height:90dvh;padding:19px}
+.fx dialog:has(.t215-modal)>.fx-row{position:sticky;bottom:-19px;background:white;padding:9px 0;justify-content:flex-end;border-top:1px solid var(--fx-borda)}
+.fx .t215-modal{overflow-wrap:anywhere}
+.fx .t215-modal>small{font-weight:750;letter-spacing:.07em;color:var(--fx-roxo)}
+.fx .t215-modal h3{margin:20px 0 9px}
+.fx .t215-etapa{padding:0 12px;border:1px solid var(--fx-borda);border-radius:10px;margin:7px 0}
+.fx .t215-etapa[open]{background:var(--fx-fundo);border-left:3px solid var(--fx-roxo);padding-bottom:10px}
+.fx .t215-etapa .fx-badge{margin-left:5px}
+.fx :is(.t215-etapa,.t215-painel,.t215-design) summary{cursor:pointer;font-weight:680;color:var(--fx-tinta);padding:10px 0;overflow-wrap:anywhere}
+.fx .t215-modal .t215-firmas{padding:9px;background:white;border-radius:8px}
+.fx .t215-ocorrencia{padding:9px 12px;background:#fff2dc;border-radius:9px;margin:8px 0}
+.fx .t215-metas,.fx .t215-dupla{display:grid;gap:10px;margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr))}
+.fx .t215-metas>div,.fx .t215-dupla>div{background:var(--fx-fundo);border-radius:10px;padding:12px}
+.fx .t215-metas b{font-size:18px;margin-top:6px}
+.fx .t215-dupla>div>div{border-bottom:1px solid var(--fx-borda);padding:7px 0}
+.fx .t215-design :is(label,select){max-width:100%;min-width:0}
+.fx .t215-design .fx-row{margin-bottom:10px}
+@media(max-width:590px){
+ .fx .t215-base>.fx-btn{margin:0;width:100%}
+ .fx .t215-dupla{grid-template-columns:minmax(0,1fr)}
+ .fx .t215-card .fx-link{min-height:42px;width:100%}
+ .fx .t215-modal .t215-firmas{padding:6px}
+}

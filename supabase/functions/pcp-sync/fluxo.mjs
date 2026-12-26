@@ -1,5 +1,7 @@
 import {projetarProdutos,registrarReferencia} from './produtos209.mjs';
 import {controle214} from './controle214.mjs';
+import {design215,concederDesign215,visaoDesign215,referencia215} from './design215.mjs';
+import {assinatura215,passagem215,vinculo215} from './trilha215.mjs';
 import {setores214,instalacao214} from './setores214.mjs';
 import {area210,compativel210,grupoMaquina210} from './oficina210.mjs';
 import {passosOficina,organizacao210,catalogo,rascunho,alterarEstrutura,impacto} from './estrutura.mjs';
@@ -45,6 +47,13 @@ export function perfil(s,user,agora,terminal=null){
  }
  const gestao=user.papel==='admin',pcp=user.papel==='pcp'||(gestao&&s.piloto===true&&user.planejaTambem===true);
  const aprov=s.aprovadores.find(a=>a.pessoaId===id&&vigente(a,agora));
+ if(s.piloto&&!gestao&&!pcp&&!aprov){
+  const osDesign215=design215(s,id);
+  if(osDesign215.length){
+   const p=pessoa(s,id);
+   return {id,nome:p.nome,funcao:'Design',posto:false,pcp:false,gestao:false,aprova:false,design:true,osDesign215,escopo:[],tarefas:[],agora};
+  }
+ }
  if(aprov||gestao||pcp)pessoa(s,id);
  exigir(gestao||pcp||aprov,'Acesso ao fluxo não autorizado.',403);
  return {id:id||user.sub,nome:user.nome||user.sub,funcao:aprov?.funcao||(gestao?(pcp?'Gestão e PCP':'Gestão'):'PCP'),posto:false,pcp,gestao,aprova:!!aprov,escopo:aprov?.setores||[],tarefas:[],agora};
@@ -197,6 +206,7 @@ function tarefaVisivel(t,agora){
 export function visao(s,ctx){
  const ampla=(ctx.pcp||ctx.gestao)&&!ctx.posto;
  const pranchas=visiveis(s,ctx);
+ if(ctx.design)return {s:visaoDesign215(s,ctx,pranchas),ctx};
  const tarefas=s.tarefas.filter(t=>ampla||(ctx.posto?ctx.tarefas.includes(t.id):pranchas.some(p=>p.tarefas.includes(t.id))));
  const ordens=s.os.filter(o=>ampla||tarefas.some(t=>t.osId===o.id));
  const mapa=new Map();
@@ -254,6 +264,8 @@ export function visao(s,ctx){
  if(ampla&&s.piloto){
   projetarProdutos(s,vista,ctx.gestao);
   vista.setores214=setores214(vista);
+  if(ctx.gestao)vista.design215=s.design215||[];
+  vista.destinosJPG215=vista.setores214.filter(k=>!k.id.startsWith('familia-')).map(({id,nome})=>({id,nome}));
   vista.controles214=s.controles214||[];
   vista.instalacao214=instalacao214(vista,v=>agenda208.rever(s,v));
  }
@@ -307,7 +319,7 @@ function validarPosicoes(t,c){
 function reprovar(s,t,c,ctx){
  exigir(!t.retrabalho&&t.estado==='fila','A tarefa não está disponível.');
  if(c.motivo!==undefined)exigir(["Medida","Impressão","Corte","Criação","Material","Montagem","Instalação","Qualidade","Alteração do cliente","Dano","Outro"].includes(c.motivo),'Escolha um dos motivos de retrabalho.');
- t.retrabalho={em:ctx.agora,por:ctx.id,...(c.motivo?{motivo:c.motivo}:{}),causa:'A apurar',qtd:n(c.qtd??t.qtd,1,t.qtd),posicao:texto(c.posicao,50)};
+ t.retrabalho={em:ctx.agora,por:ctx.id,registro215:passagem215(s,t,ctx),...(c.motivo?{motivo:c.motivo}:{}),causa:'A apurar',qtd:n(c.qtd??t.qtd,1,t.qtd),posicao:texto(c.posicao,50)};
  t.bloqueio='PCP deve avaliar a ocorrência';
 }
 
@@ -539,14 +551,14 @@ function rota(s,c,ctx){
   const p=obter(s.pedidos,c.pedidoId);
   exigir(p.empresa===s.empresa&&p.origemId&&p.itens.length&&p.itens.every(i=>i.id&&i.qtd>0)&&seq(p.itens.map(i=>i.id))&&!p.bloqueada,'A origem da O.S. exige conferência.');
   exigir(!s.os.some(o=>o.origemId===p.origemId),'Esta ordem já está no quadro.');
-  s.os.push({...p,...fixarVisual209(s),id:crypto.randomUUID(),liberada:false,criada:ctx.agora});return;
+  s.os.push({...p,...fixarVisual209(s),id:crypto.randomUUID(),liberada:false,criada:ctx.agora,planejamento215:assinatura215(s,ctx)});return;
  }
  const o=obter(s.os,c.osId);exigir(!o.encerrada,'Ordem já encerrada.');
  if(c.tipo==='os.liberar'){
   if(s.piloto)conferirPiloto(s,o);
   exigir(!o.bloqueada&&c.dossie===true&&c.medicao===true&&c.comercial===true&&c.tecnica===true&&c.diretoria===true,'Faltam conferências de liberação.');
   exigir(!o.liberada&&o.itens.every(i=>s.tarefas.some(t=>t.osId===o.id&&t.itemId===i.id&&!final(t))),'Defina o roteiro de cada item.');
-  validarGrafo(s,o);o.liberada=true;o.liberadaEm=ctx.agora;o.liberadaPor=ctx.id;
+  validarGrafo(s,o);o.liberada=true;o.liberadaEm=ctx.agora;o.liberadaPor=ctx.id;o.liberacao215=assinatura215(s,ctx);
   o.validacoes={por:ctx.id,em:ctx.agora,revisao:o.revisao,dossie:c.dossie,medicao:c.medicao,comercial:c.comercial,tecnica:c.tecnica,diretoria:c.diretoria};
   return;
  }
@@ -770,7 +782,7 @@ function operacao(s,c,ctx,distribuicao=false){
   t.refazer=t.retrabalho.qtd;t.pendente=true;t.retrabalho=null;t.bloqueio='';
   t.passagens.push({entrada:ctx.agora,bloqueios:[]});break;
  }
- case 'reconferir':exigir(!o.bloqueada,'Origem ou identidade em revisão.',409);exigir(t.pendente&&t.corrigido&&ctx.id!==t.corrigido.por,'É necessária outra pessoa para reconferir a correção.');t.pendente=false;t.por=t.corrigido.por;t.reinspecao={por:ctx.id,em:ctx.agora};t.corrigido=null;t.bloqueio='';t.refazer=0;
+ case 'reconferir':exigir(!o.bloqueada,'Origem ou identidade em revisão.',409);exigir(t.pendente&&t.corrigido&&ctx.id!==t.corrigido.por,'É necessária outra pessoa para reconferir a correção.');t.pendente=false;t.por=t.corrigido.por;t.reinspecao={por:ctx.id,em:ctx.agora};t.reinspecao215=assinatura215(s,ctx);t.corrigido=null;t.bloqueio='';t.refazer=0;
   t.estado='concluida';t.fim=ctx.agora;t.passagens.at(-1).saida=ctx.agora;
   for(const b of t.passagens.at(-1).bloqueios)if(!b.ate)b.ate=ctx.agora;
   break;
@@ -780,6 +792,8 @@ function operacao(s,c,ctx,distribuicao=false){
   exigir(t.estado==='fila'&&!motivo(s,t,ctx.agora)&&!t.retrabalho,'Tarefa bloqueada. Consulte o PCP.');
   if(t.maquinaId)exigir(t.pessoaId&&s.qualificacoes.some(a=>a.pessoaId===t.pessoaId&&a.recurso===t.maquinaId&&vigente(a,ctx.agora)),'Falta operador habilitado.');
   if(t.conferencia)exigir(!t.dependencias.some(k=>obter(s.tarefas,k).por===ctx.id),'A conferência requer outra pessoa.');
+  t.conclusao215=passagem215(s,t,ctx);
+  t.passagens.at(-1).conclusao215=t.conclusao215;
   if(t.pendente){t.corrigido={em:ctx.agora,por:ctx.id};t.bloqueio='Reinspeção independente';break}
   t.estado='concluida';t.por=ctx.id;t.fim=ctx.agora;t.passagens.at(-1).saida=ctx.agora;break;
  }
@@ -791,6 +805,16 @@ export function aplicar(antes,c,ctx){
  if(antes.eventos.some(e=>e.id===c.evento&&e.por===ctx.id))return antes;
  exigir(c.versaoFluxo===antes.versao,'O quadro mudou. Atualize antes de continuar.',409);
  const s=structuredClone(antes);
+ if(ctx.design)exigir(s.piloto&&!ctx.posto&&!ctx.aprova&&!ctx.gestao&&!ctx.pcp&&
+  ['jpg.enviar','jpg.revisar','jpg.destinos','jpg.ordenar'].includes(c.tipo),'Acesso restrito aos JPGs do Design.',403);
+ if(c.tipo==='acesso.design215'){
+  const log=concederDesign215(s,c,ctx);
+  s.versao++;s.eventos.push({id:c.evento,por:ctx.id});s.eventos=s.eventos.slice(-2048);
+  s.historico.push({em:ctx.agora,autor:ctx.nome,por:ctx.id,terminal:'',acao:c.tipo,
+   alvo:(c.ativo?'Atribuir':'Revogar')+' Design · '+(s.pessoas.find(p=>p.id===c.pessoaId)?.nome||'Pessoa inativa'),
+   osId:log.osId,pessoaId:c.pessoaId,ativo:c.ativo,versao:s.versao});
+  return s;
+ }
  // Preferência compartilhada de leitura. IDs, filas, produção e cadastros permanecem intactos.
  if(c.tipo==='quadro.apresentacao'){
   exigir(s.piloto===true&&ctx.pcp===true&&!ctx.posto&&Number.isSafeInteger(ctx.agora),'Somente o PCP pode configurar o quadro.',403);
@@ -842,7 +866,7 @@ export function aplicar(antes,c,ctx){
  recalcular(s,ctx.agora);
  if(s.piloto){
   exigir(!/^(visita\.|material\.|os\.(retirar|dependencias|fechar)$)/.test(c.tipo)&&!c.campo&&
-   (!c.tipo.startsWith('jpg.')||!c.grupo||c.grupo==='Produção')&&
+   (!c.tipo.startsWith('jpg.')||!c.grupo||c.grupo==='Produção'||referencia215(c.grupo))&&
    (c.tipo!=='recurso'||(c.classe==='maquina'&&Array.isArray(c.setores)&&c.setores.every(k=>['impressao','router','uv'].includes(k)))),
    'Piloto restrito a Impressão e Acabamento.',403);
  }
@@ -886,7 +910,7 @@ export function aplicar(antes,c,ctx){
  s.versao++;
  s.eventos.push({id:c.evento,por:ctx.id});s.eventos=s.eventos.slice(-2048);
  const a=s.tarefas.find(t=>t.id===(c.id||c.tarefaId));
- s.historico.push({em:ctx.agora,autor:ctx.nome,por:ctx.id,terminal:ctx.terminalId||'',acao:c.tipo,...(c.tipo==='os.equipePlano'||c.tipo==='os.caminho'&&c.equipePlanoId?{itemId:c.itemId,equipePlanoId:c.equipePlanoId||''}:{}),...(trocaFila||{}),...(c.tipo==='mover'?{origem:c.origem,destino:c.destino,tarefaId:a.id}:{}),alvo:c.tipo==='os.caminho'?texto('Item '+c.itemId+' · '+(c.paralelo?'Em paralelo · '+obter(paralelosOficina,c.paralelo).nome+' → '+obter(saidasOficina,c.saida).nome:c.passos.map(id=>obter(passosOficina,id).nome).concat(obter(saidasOficina,c.saida).nome).join(' → ')),550):texto(a?.nome||c.id||c.osId||c.pessoaId||c.setorId||c.nome||c.visita?.nome,100),osId:a?.osId||texto(c.osId),versao:s.versao});
+ s.historico.push({em:ctx.agora,autor:ctx.nome,por:ctx.id,terminal:ctx.terminalId||'',acao:c.tipo,...(c.tipo==='os.equipePlano'||c.tipo==='os.caminho'&&c.equipePlanoId?{itemId:c.itemId,equipePlanoId:c.equipePlanoId||''}:{}),...(trocaFila||{}),...(c.tipo==='mover'?{origem:c.origem,destino:c.destino,tarefaId:a.id}:{}),alvo:c.tipo==='os.caminho'?texto('Item '+c.itemId+' · '+(c.paralelo?'Em paralelo · '+obter(paralelosOficina,c.paralelo).nome+' → '+obter(saidasOficina,c.saida).nome:c.passos.map(id=>obter(passosOficina,id).nome).concat(obter(saidasOficina,c.saida).nome).join(' → ')),550):texto(a?.nome||c.id||c.osId||c.pessoaId||c.setorId||c.nome||c.visita?.nome,100),osId:a?.osId||texto(c.osId),...vinculo215(s,c,a),versao:s.versao});
  return s;
 }
 

@@ -286,8 +286,9 @@ export async function atenderFluxo(b,dep){
  const row=linha(await tab().select('estado,revisao').eq('empresa',empresa).maybeSingle());
  const s=row?.estado||vazio(empresa);
  // Estrutura, apresentação e acompanhamento não persistem recálculos da leitura.
+ const acessoDesign=b.op==='executar'&&b.cmd?.tipo==='acesso.design215';
  const acompanhamento=b.op==='executar'&&String(b.cmd?.tipo).startsWith('controle214.');
- const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao'||acompanhamento)?structuredClone(s):null;
+ const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign)?structuredClone(s):null;
  if(dep.piloto){
   exigir(empresa==='impresilk'&&(!row||s.piloto===true),'Verifique a configuração do piloto.',409);
   s.piloto=true;
@@ -351,14 +352,15 @@ export async function atenderFluxo(b,dep){
  let arquivo,codigo;
  if(cmd.tipo==='posto.criar'&&ctx.gestao){codigo=ticket();cmd.hash=await digest(codigo)}
  if(cmd.tipo==='jpg.enviar'||cmd.tipo==='jpg.revisar'){
-  exigir(ctx.pcp&&typeof cmd.jpeg==='string'&&cmd.jpeg.length<=5700000,'Arquivo fora do limite ou sem permissão.');
+  exigir((ctx.pcp||ctx.design)&&typeof cmd.jpeg==='string'&&cmd.jpeg.length<=5700000,'Arquivo fora do limite ou sem permissão.');
   arquivo=Uint8Array.from(atob(cmd.jpeg.replace(/^data:image\/jpeg;base64,/,'')),c=>c.charCodeAt(0));
   validarJpeg(arquivo);cmd.digest=await digest(arquivo);cmd.blobId=crypto.randomUUID();
  }
  const novo=aplicar(s,cmd,ctx);
  if(arquivo&&novo.pranchas.some(p=>p.blobId===cmd.blobId))linha(await bucket.upload(empresa+'/'+cmd.blobId,arquivo,{contentType:'image/jpeg',upsert:false}));
- const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'||acompanhamento?{}:{estrutura:novo.estrutura}),versao:novo.versao,
+ const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign?{}:{estrutura:novo.estrutura}),versao:novo.versao,
   eventos:novo.eventos,historico:novo.historico}:{...novo};for(const k of camposExternos)delete persistido[k];
+ if(acessoDesign)persistido.design215=novo.design215;
  if(acompanhamento)persistido.controles214=novo.controles214;
  if(cmd.tipo==='quadro.apresentacao'){
   if(novo.quadro211)persistido.quadro211=novo.quadro211;else delete persistido.quadro211;

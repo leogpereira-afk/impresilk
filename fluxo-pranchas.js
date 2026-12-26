@@ -2,7 +2,15 @@
 ;(function (W,D) {
 'use strict'
 const GRUPOS=['Produção','Instalação']
-const grupos=()=>ativo?.ui.s.piloto?['Produção']:GRUPOS
+const REF_PROD='Referência de produção',REF_INST='Referência de instalação'
+const referencia=g=>g===REF_PROD||g===REF_INST
+const grupoAlvo=(s,t)=>s.piloto&&t.grupo===''?(t.saida==='instalacao'?REF_INST:REF_PROD):t.grupo
+function grupos(x) {
+  const {s,ctx}=x.ui
+  if(!s.piloto)return GRUPOS
+  if(ctx.posto||!(ctx.pcp||ctx.gestao||ctx.design)||!Array.isArray(s.destinosJPG215))return ['Produção']
+  return ['Produção',REF_PROD,REF_INST]
+}
 const MOTIVOS=['Arquivo incorreto','Medidas divergentes','Versão incorreta','Falta de informação','Destino incorreto','Qualidade insuficiente','Revisão técnica']
 const css='.fx-jpg{--jp:#143a50;--ja:#007560;--jb:#d5e2e8;line-height:1.45;min-width:0;overflow-wrap:anywhere;color:inherit}.fx-jpg *{box-sizing:border-box}.fx-jpg .jp-r{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.55rem 0}.fx-jpg .jp-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:.8rem}.fx-jpg .jp-p{border:1px solid var(--jb);border-radius:14px;padding:.85rem;margin:.5rem 0;min-width:0}.fx-jpg .jp-mini{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#eaf2f4;border-radius:9px}.fx-jpg button{cursor:pointer;white-space:normal;max-width:100%}.fx-jpg button:disabled{opacity:.6;cursor:not-allowed}.fx-jpg .jp-tab[aria-pressed=true]{background:var(--jp);color:white}.fx-jpg .jp-st{font-size:.82em;display:inline-flex;padding:.25em .6em;background:#fff5db;color:#784718;border-radius:8px}.fx-jpg .jp-ok{background:#dcf6ee;color:#005f4c}.fx-jpg .jp-err{color:#952b26;background:#fff1ee;border-radius:.55rem;padding:.55rem}.fx-jpg .jp-check{padding:.3rem .4rem;display:flex;align-items:center;gap:.4rem}.fx-jpg input[type=checkbox]{width:1.1rem;height:1.1rem;flex:none}.fx-jpg input,.fx-jpg select{max-width:100%;min-width:0}.fx-jpg .jp-list{max-height:13rem;overflow:auto;border:1px solid var(--jb);border-radius:8px}.fx-jpg summary{cursor:pointer;font-weight:650}.fx-jpg .jp-ref{color:var(--ja);border:0;background:#f0faf7;display:block;overflow-wrap:anywhere;font-size:.88em;padding:.45rem;width:100%;text-align:left}.fx-jpg .jp-tag{width:100%;height:auto;display:block}.fx-jpg .jp-file{padding:.45rem 0}.fx-jpg.jp-view{background:#fff;color:#12354a;max-width:100vw;max-height:100dvh;width:100vw;height:100dvh;margin:auto;border:0;padding:1rem;z-index:99999}.fx-jpg.jp-view[open]{display:flex;flex-direction:column}.fx-jpg.jp-view::backdrop{background:#0e2536bd}.fx-jpg.jp-view .jp-fit{overflow:auto;flex:1;background:#ebf0f3;touch-action:pan-x pan-y pinch-zoom;border-radius:10px}.fx-jpg.jp-view .jp-fit img{display:block;margin:auto;max-width:none;object-fit:contain}.fx-jpg.jp-view .jp-foot{max-height:31vh;overflow:auto}.fx-jpg.jp-view .jp-tag{max-width:660px;margin:auto}.fx-jpg.jp-view .jp-ref{text-align:center}.fx-jpg .jp-cmd{flex:1;min-width:min(11rem,100%)}'
 const node=(tag,cl,txt)=>{const e=D.createElement(tag);if(cl)e.className=cl;if(txt!=null)e.textContent=String(txt);return e}
@@ -16,9 +24,15 @@ const msg=e=>String(e?.message||e||'Não foi possível concluir.').slice(0,400)
 const props=(tag,o)=>Object.assign(node(tag),o)
 const by=(arr,id)=>(arr||[]).find(v=>v.id===id)
 const rev=p=>'Rev. '+String(p.revisao).padStart(2,'0')
-const ok=(c)=>!!(c?.pcp&&!c.posto)
-const podeExportar=c=>!!((c?.pcp||c?.gestao)&&!c.posto)
-const idSessao=ui=>JSON.stringify([ui.s.empresa,ui.ctx.id,ui.ctx.posto,ui.ctx.pcp,ui.ctx.gestao,ui.ctx.aprova])
+const css215='.fx-jpg .jp-setores{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:.5rem;margin:.55rem 0}.fx-jpg .jp-setor{border:1px solid var(--jb);border-radius:10px;padding:.5rem}.fx-jpg .jp-setor:has(input:checked){border-color:#15967b;background:#149e860c}.fx-jpg .jp-setor>label{font-weight:700}.fx-jpg .jp-setor summary{font-size:.9em;padding:.2rem .5rem}.fx-jpg .jp-setor input{accent-color:var(--ja)}.fx-jpg .jp-resumo{font-weight:650;color:var(--ja);margin:.4rem 0}.fx-jpg .jp-setor .jp-check{cursor:pointer;min-height:2.5rem}'
+const concedida=(ui,id)=>{
+  const o=by(ui.s.os,id),c=ui.ctx
+  return !!(ui.s.piloto&&c.design===true&&!c.posto&&!c.pcp&&!c.aprova&&!c.gestao&&Array.isArray(c.osDesign215)&&c.osDesign215.includes(id)&&
+    o&&!o.bloqueada&&!o.cancelada&&!o.encerrada&&!o.finalizadaEm)
+}
+const ok=x=>x.ui.ctx.design?concedida(x.ui,x.osId):!!(x.ui.ctx.pcp&&!x.ui.ctx.posto)
+const podeExportar=c=>!!((c?.pcp||c?.gestao)&&!c.posto&&!c.design)
+const idSessao=ui=>JSON.stringify([ui.s.empresa,ui.ctx.id,ui.ctx.posto,ui.ctx.pcp,ui.ctx.gestao,ui.ctx.aprova,ui.ctx.design,ui.ctx.osDesign215])
 const duracao=ms=>new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(ms).replace(',','   •')+' BRT'
 let ativo=null,janela=null,observador=null
 function avisar(ui,t){if(typeof ui.aviso==='function')ui.aviso(t)}
@@ -45,9 +59,11 @@ function check(rotulo,marcado,mudou) {
 function expander(t,...filhos){const d=node('details','jp-p');d.append(node('summary','',t),...filhos);return d}
 const visao=(p,id)=>p.estados?.[id]||p.estado
 const alvo=(p,tarefaId)=>tarefaId||p.aprovadas?.[0]||p.tarefas[0]
+const setorId=t=>t.area210||t.setorId
+const setorNome=(s,id)=>by(s.destinosJPG215,id)?.nome||by(s.oficina210,id)?.nome||by(s.setores,id)?.nome||id
 function descricao(s,t) {
   const v=by(s.visitas,t.visitaId),e=by(s.equipes,t.equipeId)
-  return [by(s.setores,t.setorId)?.nome||t.setorId,t.nome,t.lote,t.posicao,v?.nome,e?.nome].filter(Boolean).join(' · ')
+  return [setorNome(s,setorId(t)),t.nome,t.componente,t.lote,t.posicao,v?.nome,e?.nome].filter(Boolean).join(' · ')
 }
 function selo(ui,p,id) {
   const a=p.selos?.[id],os=by(ui.s.os,p.osId),item=by(os?.itens,p.itemId)
@@ -98,6 +114,7 @@ async function decodificar(b) {
   return img
 }
 async function carimbado(ui,prancha,tarefaId) {
+  if(referencia(prancha.grupo))throw new Error('Referências de planejamento não recebem selo.')
   if(!podeExportar(ui.ctx))throw new Error('Exportação restrita à gestão e ao PCP.')
   const sid=idSessao(ui),id=alvo(prancha,tarefaId)
   const p=await conferir(ui,prancha,id)
@@ -120,6 +137,7 @@ async function carimbado(ui,prancha,tarefaId) {
 }
 function rodape(ui,p,id) {
   const a=p.selos?.[id],ret=box('jp-foot')
+  if(referencia(p.grupo)){ret.append(badge('Referência de planejamento · sem selo'));return ret}
   if(!a||!p.aprovadas.includes(id)){ret.append(badge(visao(p,id)));return ret}
   const info=small((!ativo?.ui.s.piloto&&W.OficinaExemplo)?'Conferência local, válida só nesta simulação.':'Toque na referência para confirmar a vigência no servidor.')
   const link=botao(a.referencia,async()=>{
@@ -142,6 +160,7 @@ function fechar() {
 }
 function abrir(ui,p,tarefaId) {
   fechar()
+  if(ui.ctx.design&&!concedida(ui,p.osId))throw new Error('Acesso de Design indisponível nesta O.S.')
   const el=node('dialog','fx fx-jpg jp-view')
   const j=janela={el,anterior:D.activeElement,ui,sid:idSessao(ui),vez:0}
   el.setAttribute('aria-label','Consulta de pranchas');el.oncancel=e=>{e.preventDefault();fechar()}
@@ -160,13 +179,13 @@ function abrir(ui,p,tarefaId) {
     titulo.textContent=(i+1)+' / '+pags.length+' · '+x.nome+' · '+rev(x)
     imagem.replaceChildren(small('Carregando JPG…'));fim.replaceChildren()
     try{
-      const atual=x.selos?.[id]?await conferir(ui,x,id):x
+      const atual=!referencia(x.grupo)&&x.selos?.[id]?await conferir(ui,x,id):x
       const b=await ui.imagem(x.id)
       if(j!==janela||vez!==j.vez||j.sid!==idSessao(ui))return
       j.url=URL.createObjectURL(b);img=props('img',{alt:atual.nome,src:j.url})
       imagem.replaceChildren(img);ampliar(1);imagem.scrollTo(0,0)
       fim.replaceChildren(rodape(ui,atual,id))
-      if(podeExportar(ui.ctx)&&atual.aprovadas.includes(id))fim.append(botao('Salvar JPG com selo',async()=>{
+      if(!referencia(atual.grupo)&&podeExportar(ui.ctx)&&atual.aprovadas.includes(id))fim.append(botao('Salvar JPG com selo',async()=>{
         const arquivo=await carimbado(ui,atual,id)
         if(j!==janela||vez!==j.vez)return
         const href=URL.createObjectURL(arquivo)
@@ -195,7 +214,11 @@ async function resumo(f) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('')
 }
 function mudanca(x,tipo,p,dados={}) {
-  return executarComAviso(x,async()=>{await x.ui.executar({tipo:'jpg.'+tipo,id:p.id,versao:p.versao,...dados})})
+  return executarComAviso(x,async()=>{
+    seguro(x)
+    if(!editavel(x,p))throw new Error('Destinos indisponíveis para edição. Atualize a galeria.')
+    await x.ui.executar({tipo:'jpg.'+tipo,id:p.id,versao:p.versao,...dados})
+  })
 }
 function mostrarAviso(x,t,erro=false) {
   x.mensagem=t;x.erro=erro
@@ -212,7 +235,8 @@ async function executarComAviso(x,f) {
   finally {x.ocupado=false;if(ativo===x)desenhar(x)}
 }
 function seguro(x) {
-  if(ativo!==x||x.sid!==idSessao(x.ui)||!x.el.isConnected)throw new Error('Sessão ou tela alterada. Confira o que foi salvo.')
+  if(ativo!==x||!x.ui.ctx||x.sid!==idSessao(x.ui)||!x.el.isConnected||
+    x.ui.ctx.design&&!concedida(x.ui,x.osId))throw new Error('Sessão ou tela alterada. Confira o que foi salvo.')
 }
 function miniatura(ui,p) {
   const cv=props('canvas',{width:400,height:225,className:'jp-mini'})
@@ -240,24 +264,93 @@ function miniatura(ui,p) {
   return cv
 }
 function alvos(x,item,grupo) {
-  return (x.ui.s.tarefas||[]).filter(t=>t.osId===x.osId&&t.itemId===item&&t.grupo===grupo&&!/^cancelad[ao]$/i.test(t.estado))
+  const {s,ctx}=x.ui
+  if(!grupos(x).includes(grupo))return []
+  return (s.tarefas||[]).filter(t=>t.osId===x.osId&&t.itemId===item&&grupoAlvo(s,t)===grupo&&
+    (!referencia(grupo)||!t.visitaId&&!t.equipeId)&&!/^cancelad[ao]$/i.test(t.estado)&&
+    (!ctx.design||t.estado!=='concluida'&&t.fim==null&&!t.encerrada215))
 }
-function escolherDestinos(x,reg) {
-  const l=box('jp-list')
-  for(const t of alvos(x,reg.itemId,reg.grupo)){
-    l.append(check(descricao(x.ui.s,t),reg.tarefas.includes(t.id),sim=>{
-      reg.tarefas=sim?[...reg.tarefas,t.id]:reg.tarefas.filter(id=>id!==t.id)
-    }))
+function conferirDestinos(x,r) {
+  seguro(x)
+  if(!ok(x)||!by(by(x.ui.s.os,x.osId)?.itens,r.itemId))throw new Error('Item ou autorização de envio indisponível.')
+  if(!r.tarefas.length)throw new Error('Escolha pelo menos um destino para cada JPG.')
+  const permitidos=alvos(x,r.itemId,r.grupo)
+  if(new Set(r.tarefas).size!==r.tarefas.length||r.tarefas.some(id=>!by(permitidos,id)))
+    throw new Error('O roteiro mudou. Confira os setores e as etapas selecionadas.')
+}
+function setores(x,r) {
+  const agrupados=new Map()
+  for(const t of alvos(x,r.itemId,r.grupo)){
+    const id=setorId(t)
+    if(!agrupados.has(id))agrupados.set(id,{nome:setorNome(x.ui.s,id),etapas:[]})
+    agrupados.get(id).etapas.push(t)
   }
-  if(!l.children.length)l.append(small('Sem tarefa aplicável. Confira o roteiro e a visita.'))
-  return l
+  return [...agrupados.values()]
 }
-function editor(x,r) {
+function resumoDestinos(x,r) {
+  const nomes=[]
+  for(const {nome,etapas} of setores(x,r)){
+    const n=etapas.filter(t=>r.tarefas.includes(t.id)).length
+    if(n)nomes.push(nome+' ('+n+'/'+etapas.length+')')
+  }
+  return nomes.join(' · ')||'Sem destino selecionado'
+}
+function escolherDestinos(x,reg,aoMudar) {
+  // O setor é um atalho visual. Somente IDs das etapas escolhidas seguem no envio.
+  const grid=box('jp-setores'),resumo=node('div','jp-resumo')
+  resumo.setAttribute('aria-live','polite')
+  const atualizar=[]
+  const marcar=(ids,sim)=>{
+    const selecao=new Set(reg.tarefas)
+    for(const id of ids)if(sim)selecao.add(id);else selecao.delete(id)
+    reg.tarefas=[...selecao]
+    for(const f of atualizar)f()
+    resumo.textContent=resumoDestinos(x,reg)
+    aoMudar?.()
+  }
+  const permitidos=new Set()
+  for(const {nome,etapas} of setores(x,reg)){
+    const ids=etapas.map(t=>t.id)
+    const principal=check(nome,false,sim=>marcar(ids,sim))
+    const bloco=box('jp-setor',principal)
+    const detalhe=node('details'),legenda=node('summary')
+    detalhe.append(legenda)
+    for(const t of etapas){
+      permitidos.add(t.id)
+      const rotulo=descricao(x.ui.s,t)
+      if(ids.length===1){bloco.append(small(rotulo));continue}
+      const linha=check(rotulo,false,sim=>marcar([t.id],sim))
+      atualizar.push(()=>{linha.firstChild.checked=reg.tarefas.includes(t.id)})
+      detalhe.append(linha)
+    }
+    if(ids.length>1)bloco.append(detalhe)
+    atualizar.push(()=>{
+      const n=ids.filter(id=>reg.tarefas.includes(id)).length
+      principal.firstChild.indeterminate=n>0&&n<ids.length
+      principal.firstChild.checked=n===ids.length
+      legenda.textContent='Etapas · '+n+' de '+ids.length
+    })
+    grid.append(bloco)
+  }
+  for(const [i,id] of reg.tarefas.filter(id=>!permitidos.has(id)).entries()){
+    grid.append(check('Destino indisponível '+(i+1)+' · desmarque para retirar o vínculo',true,sim=>marcar([id],sim)))
+  }
+  if(!permitidos.size)grid.append(small('Sem etapas disponíveis para este grupo e item. Confira o roteiro.'))
+  for(const f of atualizar)f()
+  resumo.textContent=resumoDestinos(x,reg)
+  return box('',grid,resumo)
+}
+function editor(x,r,aoMudar) {
   const itens=by(x.ui.s.os,x.osId)?.itens||[]
-  const alterar=(key,v)=>{r[key]=v;r.tarefas=[];desenhar(x)}
-  return box('',row(campo('Grupo',lista(grupos().map(v=>[v,v]),r.grupo,v=>alterar('grupo',v))),
-    campo('Item',lista(itens.map(t=>[t.id,t.nome||t.id]),r.itemId,v=>alterar('itemId',v)))),
-    small('Etapas, lotes e visitas de destino'),escolherDestinos(x,r))
+  const destinos=box('')
+  const atualizar=()=>destinos.replaceChildren(
+    small(referencia(r.grupo)?'Somente planejamento. A referência não recebe selo nem libera a execução.':
+      'Marque os setores que precisam deste JPG. Abra as etapas para escolher só algumas.'),
+    escolherDestinos(x,r,aoMudar))
+  const alterar=(key,v)=>{r[key]=v;r.tarefas=[];atualizar();aoMudar?.()}
+  atualizar()
+  return box('',row(campo('Grupo',lista(grupos(x).map(v=>[v,v]),r.grupo,v=>alterar('grupo',v))),
+    campo('Item',lista(itens.map((t,i)=>[t.id,(i+1)+' · '+(t.nome||t.id)]),r.itemId,v=>alterar('itemId',v)))),destinos)
 }
 function upload(x,ps){
   const itens=by(x.ui.s.os,x.osId)?.itens||[]
@@ -271,7 +364,7 @@ function upload(x,ps){
     x.loteId=crypto.randomUUID()
     const ordem=1+ps.reduce((n,p)=>Math.max(n,p.ordem||0),0)
     x.padrao={grupo:x.grupo,itemId:itens[0].id,tarefas:[]}
-    x.fila=f.map((file,i)=>({...x.padrao,file,nome:file.name.replace(/\.jpe?g$/i,'').slice(0,100),ordem:ordem+i,marcado:true,situacao:'A enviar'}))
+    x.fila=f.map((file,i)=>({...x.padrao,tarefas:[],file,nome:file.name.replace(/\.jpe?g$/i,'').slice(0,100),ordem:ordem+i,situacao:'A enviar'}))
     desenhar(x)
   }
   const pendentes=ps.filter(p=>p.envio)
@@ -287,8 +380,8 @@ function upload(x,ps){
       arquivos.onchange=()=>{
         if(arquivos.files.length!==faltam.length){mostrarAviso(x,'Selecione os '+faltam.length+' JPGs que faltam, na ordem indicada.',true);return}
         x.loteId=e.id
-        x.padrao={grupo:p.grupo,itemId:p.itemId,tarefas:[...p.tarefas]}
-        x.fila=Array.from(arquivos.files,(file,i)=>({...x.padrao,file,nome:file.name.slice(0,100),ordem:faltam[i],marcado:true,posicao:faltam[i],total:e.total,situacao:'A enviar'}))
+        x.padrao={grupo:p.grupo,itemId:p.itemId,tarefas:[]}
+        x.fila=Array.from(arquivos.files,(file,i)=>({...x.padrao,tarefas:[],file,nome:file.name.slice(0,100),ordem:faltam[i],posicao:faltam[i],total:e.total,situacao:'A enviar'}))
         desenhar(x)
       }
       area.append(campo('Retomar envio de '+p.nome+' · posições '+faltam.join(', '),arquivos))
@@ -296,21 +389,32 @@ function upload(x,ps){
     return area
   }
   const editar=x.fila.filter(r=>!r.pronto)
-  area.append(editor(x,x.padrao),row(botao('Aplicar aos selecionados',()=>{
-    for(const r of editar)if(r.marcado)Object.assign(r,x.padrao,{tarefas:[...x.padrao.tarefas]})
-    desenhar(x)
-  }),botao('Cancelar seleção',()=>{if(!x.ocupado){x.fila=[];desenhar(x)}})))
+  if(editar.length>1)area.append(expander('Aplicar os mesmos destinos a vários JPGs',
+    small('Marque apenas as imagens que devem receber a mesma seleção de etapas.'),
+    box('jp-list',...editar.map(r=>check(r.nome,r.marcado,v=>{r.marcado=v}))),
+    editor(x,x.padrao),botao('Aplicar aos selecionados',()=>{
+      conferirDestinos(x,x.padrao)
+      if(!editar.some(r=>r.marcado))throw new Error('Marque as imagens para este ajuste.')
+      for(const r of editar)if(r.marcado)Object.assign(r,x.padrao,{tarefas:[...x.padrao.tarefas],marcado:false})
+      desenhar(x)
+    })))
   for(const [i,r] of x.fila.entries()) {
     const progresso=small(r.situacao)
     r.barra=progresso
-    const linha=box('jp-p',row(r.pronto?strong(r.nome):check((i+1)+' · '+r.nome,r.marcado,v=>{r.marcado=v}),progresso))
+    const linha=box('jp-p',row(strong((i+1)+' · '+r.nome),progresso))
     if(!r.pronto){
       const ordem=props('input',{type:'number',min:'1',max:'999999',value:r.ordem})
       ordem.onchange=()=>{r.ordem=Number(ordem.value)}
       const trocar=props('input',{type:'file',accept:'image/jpeg,.jpg,.jpeg'})
       trocar.onchange=()=>{const f=trocar.files[0];if(f){r.file=f;r.nome=f.name.replace(/\.jpe?g$/i,'').slice(0,100);delete r.digest;delete r.reaproveitarId;r.situacao='A enviar';desenhar(x)}}
-      const ajustes=expander('Destinos e ordem · '+r.grupo+' · '+r.tarefas.length+' destino(s)',editor(x,r),
+      const titulo=()=>{
+        const n=itens.findIndex(item=>item.id===r.itemId)
+        const item=n<0?'Item indisponível':'Item '+(n+1)+' · '+(itens[n].nome||r.itemId)
+        return r.grupo+' · '+item+' · '+resumoDestinos(x,r)
+      }
+      const ajustes=expander(titulo(),editor(x,r,()=>{ajustes.firstChild.textContent=titulo()}),
         row(campo('Ordem',ordem),check('Principal',r.principal,v=>{r.principal=v})),campo('Trocar o arquivo',trocar))
+      ajustes.classList.add('jp-arquivo')
       if(r.erro||x.fila.length===1)ajustes.open=true
       linha.append(ajustes)
       if(r.digest){
@@ -328,7 +432,7 @@ function upload(x,ps){
       seguro(x)
       r.erro=false
       try{
-        if(!r.tarefas.length)throw new Error('Escolha pelo menos um destino para cada JPG.')
+        conferirDestinos(x,r)
         if(!Number.isInteger(r.ordem)||r.ordem<1||r.ordem>999999)throw new Error('Ordem inválida.')
         progresso(r,'Conferindo…')
         if(!r.digest)r.digest=await resumo(r.file)
@@ -347,19 +451,27 @@ function upload(x,ps){
       try{
         progresso(r,'Enviando…')
         const jpeg=await base64(r.file)
-        seguro(x)
+        conferirDestinos(x,r)
         await x.ui.executar({tipo:'jpg.enviar',osId:x.osId,itemId:r.itemId,tarefas:[...r.tarefas],grupo:r.grupo,nome:r.nome,
           jpeg,loteId:x.loteId,total:r.total||lote.length,posicao:r.posicao||lote.indexOf(r)+1,ordem:r.ordem,principal:!!r.principal,reaproveitarId:r.reaproveitarId})
         r.pronto=true;r.file=null;progresso(r,'Confirmado')
       }catch(e){r.erro=true;progresso(r,'Sem confirmação · '+msg(e))}
     }
     if(lote.some(r=>!r.pronto))throw new Error('Envio incompleto. Confira as falhas. O lote permanece pendente.')
-    x.fila=[]
-    return lote.length+' JPG(s) enviados. Aguardando aprovação.'
+    x.grupo=lote[0].grupo;x.filtro='';x.fila=[]
+    const referencias=lote.filter(r=>referencia(r.grupo)).length
+    return lote.length+' JPG(s) enviados.'+(referencias?' '+referencias+' de referência, sem liberação de execução.':'')+
+      (lote.length>referencias?' As pranchas operacionais aguardam aprovação.':'')
   }),true)
-  area.append(enviar)
+  area.append(row(enviar,botao('Cancelar seleção',()=>{if(!x.ocupado){x.fila=[];desenhar(x)}})))
   if(x.ocupado)area.querySelectorAll('button,input,select').forEach(a=>a.disabled=true)
   return area
+}
+function editavel(x,p){
+  if(!ok(x)||p.osId!==x.osId)return false
+  if(!x.ui.ctx.design)return true
+  const destinos=alvos(x,p.itemId,p.grupo)
+  return !p.reverDestinos215&&p.tarefas.length>0&&p.tarefas.every(id=>by(destinos,id))
 }
 function gerenciar(x,p){
   const ordem=props('input',{type:'number',min:1,max:999999,value:p.ordem})
@@ -368,14 +480,15 @@ function gerenciar(x,p){
   const d=expander('Gerenciar',campo('Ordem',ordem),check('Principal',reg.principal,v=>{reg.principal=v}),
     botao('Salvar exibição',()=>mudanca(x,'ordenar',p,{ordem:Number(ordem.value),principal:reg.principal})),
     small('Destinos desta revisão'),escolherDestinos(x,reg),
-    botao('Atualizar destinos',()=>mudanca(x,'destinos',p,{tarefas:reg.tarefas})),
+    botao('Atualizar destinos',()=>{conferirDestinos(x,reg);return mudanca(x,'destinos',p,{tarefas:reg.tarefas})}),
     campo('Substituir conteúdo',file),
     botao('Criar revisão e retirar a anterior',()=>executarComAviso(x,async()=>{
       if(!file.files.length)throw new Error('Escolha o JPG da nova revisão.')
       await resumo(file.files[0])
       const jpeg=await base64(file.files[0]);seguro(x)
+      if(!editavel(x,p))throw new Error('Prancha indisponível para revisão.')
       await x.ui.executar({tipo:'jpg.revisar',id:p.id,versao:p.versao,jpeg})
-      return 'Revisão anterior substituída. Aguarde nova aprovação.'
+      return referencia(p.grupo)?'Referência substituída para planejamento.':'Revisão anterior substituída. Aguarde nova aprovação.'
     })))
   if(p.impactos?.length)d.append(node('p','jp-err','PCP e responsável técnico devem avaliar reaproveitamento em '+p.impactos.length+' tarefa(s).'))
   for(const e of [...(p.historico||[])].reverse())d.append(small(e.acao+' · '+rev(e)+' · '+e.nome+' · '+duracao(e.em)))
@@ -422,23 +535,25 @@ function conteudo(x,p) {
   const a=alvo(p,id)
   if(!id&&p.tarefas.length>1)card.append(badge(p.estado))
   if(!x.tarefaId)card.append(small(by(by(ui.s.os,p.osId)?.itens,p.itemId)?.nome||'Item da O.S.'))
-  if(p.selos?.[a])card.append(rodape(ui,p,a))
+  if(referencia(p.grupo))card.append(small('Somente planejamento · sem aprovação operacional'))
+  else if(p.selos?.[a])card.append(rodape(ui,p,a))
   else card.append(badge(visao(p,a)))
   for(const tarefa of destinos){
     const t=by(ui.s.tarefas,tarefa)
-    if(!t){if(ok(ui.ctx))card.append(small('Etapa alterada. Confira os destinos.'));continue}
+    if(!t){if(ok(x))card.append(small('Etapa alterada. Confira os destinos.'));continue}
     const label=descricao(ui.s,t)+' · '+visao(p,tarefa)
-    if(ui.ctx.aprova&&!ui.ctx.posto&&ui.ctx.escopo?.includes(t.setorId)&&
+    if(ui.ctx.aprova&&!ui.ctx.design&&!ui.ctx.posto&&!referencia(p.grupo)&&ui.ctx.escopo?.includes(t.setorId)&&
        !['Revalidar destino','Devolvido','Envio incompleto'].includes(visao(p,tarefa))){
       let sel=x.selecao.get(p.id)
       if(!sel||sel.versao!==p.versao){sel={versao:p.versao,ids:new Set()};x.selecao.set(p.id,sel)}
       card.append(check(label,sel.ids.has(tarefa),adi=>{if(adi)sel.ids.add(tarefa);else sel.ids.delete(tarefa)}))
     }else if(!x.tarefaId)card.append(small(label))
     if(p.motivos?.[tarefa])card.append(small('Motivo · '+p.motivos[tarefa]))
-    if(!id && p.aprovadas.includes(tarefa) && p.selos[tarefa]?.referencia!==p.selos?.[a]?.referencia)
+    if(!id&&!referencia(p.grupo)&&p.aprovadas.includes(tarefa)&&p.selos[tarefa]?.referencia!==p.selos?.[a]?.referencia)
       card.append(botao('Conferir selo deste destino',()=>abrir(ui,p,tarefa)))
   }
-  if(ok(ui.ctx))card.append(gerenciar(x,p))
+  if(editavel(x,p))card.append(gerenciar(x,p))
+  else if(ui.ctx.design)card.append(small('Somente consulta. Há uma etapa encerrada ou indisponível.'))
   if(x.resultados.has(p.id))card.append(small(x.resultados.get(p.id)))
   return card
 }
@@ -446,21 +561,23 @@ function desenhar(x) {
   if(x!==ativo)return
   const {ui,el,osId,tarefaId}=x,s=ui.s
   observador?.disconnect()
-  const area=box('fx-jpg',node('style','',css))
+  const area=box('fx-jpg',node('style','',css+css215))
   if(!navigator.onLine||x.precisaAtualizar){
     area.append(node('p','jp-err',navigator.onLine?'Conexão restabelecida. Atualize o cartão para consultar a revisão vigente.':'Sem conexão para confirmar os JPGs. As ações aguardam nova consulta.'))
     el.replaceChildren(area);return
   }
   const tarefa=tarefaId&&by(s.tarefas,tarefaId)
-  if(!ui.ctx.id||!osId||!by(s.os,osId)||(tarefaId&&(!tarefa||tarefa.osId!==osId))){
+  if(!ui.ctx?.id||!osId||!by(s.os,osId)||ui.ctx.design&&!concedida(ui,osId)||(tarefaId&&(!tarefa||tarefa.osId!==osId))){
     el.replaceChildren(small('Acesso indisponível para esta tarefa.'));return
   }
-  const ger=ok(ui.ctx),aprova=ui.ctx.aprova&&!ui.ctx.posto
+  const ger=ok(x),aprova=ui.ctx.aprova&&!ui.ctx.posto&&!ui.ctx.design&&!referencia(x.grupo)
+  if(!tarefaId&&ui.ctx.gestao&&s.piloto&&!ui.ctx.posto&&!ui.ctx.design&&typeof ui.acessoDesign215==='function')
+    area.append(ui.acessoDesign215(osId))
   const ts=(s.tarefas||[]).filter(t=>t.osId===osId&&(!tarefaId||t.id===tarefaId)&&!/^cancelad[ao]$/i.test(t.estado))
   const ps=(s.pranchas||[]).filter(p=>p.osId===osId&&(!tarefaId||p.tarefas.includes(tarefaId))&&
     (!ui.ctx.posto||p.aprovadas.some(i=>ts.some(t=>t.id===i)&&(!tarefaId||i===tarefaId))))
   const abas=row()
-  for(const g of grupos()) {
+  for(const g of grupos(x)) {
     const conta=ps.filter(p=>p.grupo===g&&(!x.filtro||p.tarefas.includes(x.filtro))).length
     const b=botao(g+' ('+conta+')',()=>{x.grupo=g;x.filtro='';desenhar(x)})
     b.classList.add('jp-tab')
@@ -469,7 +586,7 @@ function desenhar(x) {
   x.status=node('div',x.erro?'jp-err':'fx-muted',x.mensagem||'')
   x.status.setAttribute('role','status');x.status.setAttribute('aria-live','polite')
   area.append(abas,x.status)
-  const locais=ts.filter(t=>t.grupo===x.grupo)
+  const locais=ts.filter(t=>grupoAlvo(s,t)===x.grupo)
   if(!tarefaId&&(ger||aprova||ui.ctx.gestao)) {
     if(!locais.some(t=>t.id===x.filtro))x.filtro=''
     area.append(campo('Prévia por posto e visita',lista([['','Todos os destinos'],...locais.map(t=>[t.id,descricao(s,t)])],x.filtro,v=>{x.filtro=v;desenhar(x)})))
@@ -477,7 +594,8 @@ function desenhar(x) {
   const aplicavel=locais.length>0
   const filtradas=ps.filter(p=>p.grupo===x.grupo&&(!x.filtro||p.tarefas.includes(x.filtro)))
   if(!aplicavel&&!filtradas.length)area.append(small('Não se aplica'))
-  if(aplicavel&&!filtradas.length) {
+  if(referencia(x.grupo))area.append(small('A referência orienta o planejamento. Não aprova a execução nem confirma a entrega.'))
+  else if(aplicavel&&!filtradas.length) {
     const f=tarefa||by(locais,x.filtro)
     area.append(badge(f?.estadoPrancha||f?.situacaoPrancha||'Falta prancha'),
       small('A execução depende de todos os JPGs vigentes e aprovados deste destino.'))
@@ -499,8 +617,9 @@ function render(el,ui,osId,tarefaId) {
   const sid=idSessao(ui)
   if(!ativo||ativo.osId!==osId||ativo.sid!==sid||ativo.tarefaId!==tarefaId) {
     limpar()
-    const grupo=by(ui.s.tarefas,tarefaId)?.grupo
-    ativo={el,ui,osId,tarefaId,sid,grupo:GRUPOS.includes(grupo)?grupo:'Produção',filtro:'',fila:[],selecao:new Map(),resultados:new Map()}
+    const tarefa=by(ui.s.tarefas,tarefaId)
+    ativo={el,ui,osId,tarefaId,sid,grupo:'Produção',filtro:'',fila:[],selecao:new Map(),resultados:new Map()}
+    if(tarefa&&grupos(ativo).includes(grupoAlvo(ui.s,tarefa)))ativo.grupo=grupoAlvo(ui.s,tarefa)
   }else{
     if(ativo.el!==el)ativo.el.replaceChildren()
     ativo.ui=ui;ativo.el=el
