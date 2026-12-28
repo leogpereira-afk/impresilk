@@ -237,3 +237,11 @@ test('Descarta parâmetros livres ao guardar conteúdo e não substitui HTML já
   await t.buscar('pwa219.js?v='+versao);
   assert.deepEqual(t.salvos,[base+'pwa219.js?v='+versao]);
 });
+
+test('A lista de arquivos que o GitHub Pages extrai do worker só inclui recursos reais', () => {
+  const arquivos = new Set(Array.from(sw.matchAll(/'([a-z0-9.-]*\.(?:js|css|webp|svg|json|html))[?']/g), m=>m[1]));
+  for (const item of ['index.html','posto.html','fluxo-pcp.js','pwa219.css']) assert.ok(arquivos.has(item));
+  for (const nome of arquivos) {
+    assert.ok(!nome.startsWith('.') && fs.existsSync(require('node:path').join(__dirname,'..',nome)),nome);
+  }
+});

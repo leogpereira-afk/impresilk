@@ -157,7 +157,7 @@ self.addEventListener('fetch', e => {
          dentro do cache VELHO, que só tem os scripts da anterior. Sem internet o
          app abria MORTO: HTML de uma versão, scripts de outra, sem CSS e sem
          aviso. Navegação agora só vem do SHELL da própria versão. */
-      if (fresh && fresh.ok && req.mode !== 'navigate' && nome && !nome.endsWith('.html') && SHELL.includes(nome + url.search) && !INTEGRIDADE) {
+      if (fresh && fresh.ok && req.mode !== 'navigate' && nome && !/\.html$/.test(nome) && SHELL.includes(nome + url.search) && !INTEGRIDADE) {
         const c = await caches.open(CACHE);
         await c.put(req, fresh.clone()).catch(() => {});
       }
