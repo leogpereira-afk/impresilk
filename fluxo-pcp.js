@@ -1232,6 +1232,84 @@ function barraTitulo(){
  (rota==='configuracoes'?bc209('← Voltar ao trabalho','voltar'):rota==='acessos'?btn('Voltar ao quadro','nav','quadro','fx-primary'):seletor211(s,ctx))+
  '</div>'+navegacaoFluxo(menu)+'<main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
 }
+// Os atalhos leem só as colunas já visíveis para este perfil e filtro.
+// Mudar a área de leitura nunca aciona uma etapa, nem escolhe máquina.
+function filasComCartoes218(trilho,tarefas){
+ const abertas=new Set(tarefas.filter(t=>!concluiu214(t)&&t.estado!=='cancelada').map(t=>String(t.id)));
+ return Array.from(trilho.children).filter(c=>c.classList.contains('fx-col')).flatMap(coluna=>{
+  const itens=Array.from(coluna.querySelectorAll('[data-cartao]'));
+  const aberta=itens.some(c=>abertas.has(c.dataset.cartao));
+  const nome=coluna.querySelector('.fx-lane > :first-child')?.textContent.trim();
+  return itens.length&&nome?[{coluna,nome,n:itens.length,aberta}]:[];
+ });
+}
+function atalhosToque218(el){
+ const trilho=el.querySelector?.('.fx-trilhos');
+ if(!trilho?.children)return;
+ const filas=filasComCartoes218(trilho,ui.s.tarefas);
+ if(!filas.length)return;
+ const topo=conteudo.querySelector('.os211-acoes')||conteudo.querySelector('.fx-top');
+ if(!topo)return;
+ const pular=document.createElement('button');
+ pular.type='button';pular.className='fx-pular218';pular.textContent='Ver cartões ↓';
+ topo.append(pular);
+ const barra=document.createElement('div');
+ barra.className='fx-filas218';
+ barra.setAttribute('role','group');
+ barra.setAttribute('aria-label','Filas com cartões');
+ barra.innerHTML='<button type="button" aria-label="Fila anterior com cartões">‹</button>'+
+  '<select aria-label="Ir à fila com cartões">'+filas.map(({nome,n},i)=>'<option value="'+i+'">'+h(nome)+' · '+n+'</option>').join('')+'</select>'+
+  '<button type="button" aria-label="Próxima fila com cartões">›</button>'+
+  '<button type="button" aria-label="Voltar ao topo">↑</button>';
+ trilho.before(barra);
+ const [anterior,lista,proxima,voltar]=barra.children;
+ let marcada;
+ function marcar(i){
+  marcada?.classList.remove('fx-fila218');
+  marcada=filas[i].coluna;
+  lista.selectedIndex=i;
+  anterior.disabled=i===0;proxima.disabled=i===filas.length-1;
+  marcada.classList.add('fx-fila218');
+ }
+ function alinhar(i){
+  const primeiro=trilho.firstElementChild.getBoundingClientRect().left;
+  trilho.scrollLeft=filas[i].coluna.getBoundingClientRect().left-primeiro;
+ }
+ function ir(i){
+  if(!filas[i])return;
+  marcar(i);alinhar(i);
+  // Use o trilho como referência. A barra pode estar presa ao alto.
+  raiz.scrollTop+=trilho.getBoundingClientRect().top-raiz.getBoundingClientRect().top-barra.offsetHeight;
+ }
+ pular.onclick=ev=>{ir(lista.selectedIndex);if(!ev.detail)lista.focus({preventScroll:true})};
+ anterior.onclick=()=>ir(lista.selectedIndex-1);
+ proxima.onclick=()=>ir(lista.selectedIndex+1);
+ lista.onchange=()=>ir(lista.selectedIndex);
+ voltar.onclick=()=>{raiz.scrollTop=0;pular.focus({preventScroll:true})};
+ const inicial=Math.max(0,filas.findIndex(f=>f.aberta));
+ marcar(inicial);
+ if(barra.offsetHeight&&!trilho.scrollLeft)alinhar(inicial);
+ // Ao deslizar, conservar a escolha quando mais de uma coluna couber no tablet.
+ let pendente=false;
+ trilho.addEventListener('scroll',()=>{
+  if(pendente||!barra.offsetHeight)return;
+  pendente=true;
+  requestAnimationFrame(()=>{
+   pendente=false;
+   if(!trilho.isConnected)return;
+   const r=trilho.getBoundingClientRect();
+   const atual=filas[lista.selectedIndex].coluna.getBoundingClientRect();
+   if(atual.left>=r.left&&atual.right<=r.right)return;
+   let melhor=0,indice=-1;
+   filas.forEach(({coluna},i)=>{
+    const b=coluna.getBoundingClientRect();
+    const visivel=Math.min(b.right,r.right)-Math.max(b.left,r.left);
+    if(visivel>melhor){melhor=visivel;indice=i}
+   });
+   if(indice!==-1)marcar(indice);
+  });
+ },{passive:true});
+}
 function render(){
  if(ui.ctx?.design){rota='pranchas';tid=''}
  if(arrastando)terminarArraste();
@@ -1247,7 +1325,7 @@ function render(){
  if(atraso)avisarRevisao();
  if(rota==='configuracoes'&&podeCfg()&&cfg209)return painelCentral209(el);
  if(s.piloto&&['visitas','materiais'].includes(rota))rota='quadro';
- if(mostraMapa()&&rota==='setores'){el.innerHTML=filaSetor?filaDaEmpresa():setoresTela();return}
+ if(mostraMapa()&&rota==='setores'){el.innerHTML=filaSetor?filaDaEmpresa():setoresTela();if(filaSetor)atalhosToque218(el);return}
  if(noPlano208()&&permitePlano208(s,ctx)){
   const pagina={central:painelGestao208,biblioteca:biblioteca208,compras:suprir208.tela,kits:painelKits,saidas:painelSaidas208,recursos:painelRecursos208};
   const novaBiblioteca=rota==='biblioteca'&&s.produtos209;
@@ -1273,7 +1351,7 @@ function render(){
  if(['quadro','carteira'].includes(rota)&&filaSetor&&familia214(filaSetor)&&(!comSetores214(s)||!by(s.setores214,filaSetor).id))filaSetor='';
  if(rota==='carteira'&&!filaSetor&&s.piloto&&s.oficina210&&!ctx.posto&&(ctx.pcp||ctx.gestao)){
   el.innerHTML='<section data-carteira210></section>'+quadro(s.tarefas.filter(t=>!by(s.os,t.osId).encerrada),null);
-  consultar210(el,s,ctx);return;
+  consultar210(el,s,ctx);atalhosToque218(el);return;
  }
  if(rota==='nova'){
   el.innerHTML=nova();
@@ -1297,9 +1375,10 @@ function render(){
  }
  if(rota==='visitas')return window.PCPVisitas.render(el,ui,osId,visitaId);
  if(rota==='tarefa'){el.innerHTML=tarefa(by(s.tarefas,tid));return}
- if(ctx.posto){el.innerHTML=(s.piloto?[]:s.programacao||[]).map(v=>painel(barra(v.equipe+' · '+dataCurta(v.data),tag(v.inicio+' a '+v.fim))+'<b>'+h(v.local)+'</b><p>'+h([v.acesso,v.volumes,v.ferramentas].filter(Boolean).join(' · '))+'</p>')).join('')+barra('Serviços atribuídos',tag(s.tarefas.length+(s.tarefas.length===1?' cartão':' cartões')))+quadroPosto(s);return}
+ if(ctx.posto){el.innerHTML=(s.piloto?[]:s.programacao||[]).map(v=>painel(barra(v.equipe+' · '+dataCurta(v.data),tag(v.inicio+' a '+v.fim))+'<b>'+h(v.local)+'</b><p>'+h([v.acesso,v.volumes,v.ferramentas].filter(Boolean).join(' · '))+'</p>')).join('')+barra('Serviços atribuídos',tag(s.tarefas.length+(s.tarefas.length===1?' cartão':' cartões')))+quadroPosto(s);atalhosToque218(el);return}
  const views={quadro,carteira:()=>quadro(ui.s.tarefas.filter(t=>!by(ui.s.os,t.osId).encerrada),null),roteiro,materiais,metricas,historico};el.innerHTML=(rota==='quadro'&&!filaSetor?painelTrabalho211(s,ctx):'')+(rota==='roteiro'?trilha215.cabecalho(s,ctx,o):'')+(views[rota]||quadro)(ts,o);
  manterPlano211(planoAnterior211);
+ if(['quadro','carteira'].includes(rota))atalhosToque218(el);
  const atual214=el.querySelector?.('.s214-etapas');
  if(atual214?.dataset?.recorte214){
   const primeiro=atual214.querySelector('[data-cartao]')?.closest('.s214-etapa');

@@ -1594,3 +1594,69 @@ dialog.fx.fx-jpg.jp-view .jp-fit img{background:white}
 
 .fx .fx-view .fx-navegacao-app button[data-fx]::before {content:none}
 .fx .fx-view .fx-navegacao-app button:focus-visible {outline:2px solid #086b68;outline-offset:-2px}
+
+/* O atalho só percorre filas ocupadas. O quadro completo segue deslizável. */
+.fx .fx-view :is(.fx-pular218,.fx-filas218){display:none}
+@media screen and (max-width:1024px),screen and (pointer:coarse){
+ .fx .fx-view .fx-pular218,.fx .fx-view .fx-filas218 button{
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
+  min-height:44px;min-width:44px;padding:6px 10px;touch-action:manipulation;
+  border:1px solid #c7d8eb;background:#fff;color:#143857;border-radius:11px;
+  font-size:13px;font-weight:700;line-height:1.25
+ }
+ .fx .fx-view .fx-pular218{background:#ecf5ff;white-space:nowrap}
+ .fx .fx-view .fx-filas218{
+  display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px;align-items:center;
+  gap:6px;position:sticky;top:0;z-index:4;background:var(--fx-fundo);
+  padding:7px 0;margin-top:4px
+ }
+ .fx .fx-view .fx-filas218 button{font-size:24px;padding:0}
+ .fx .fx-view .fx-filas218 button:disabled{color:#8395aa;background:#edf1f6}
+ .fx .fx-view .fx-filas218 select{
+  width:100%;min-width:0;min-height:44px;text-overflow:ellipsis;padding:6px;white-space:nowrap;overflow-wrap:normal;
+  font-size:16px;font-weight:650;color:#125857;background:#e0f6f2;border-color:#97d5ca
+ }
+ .fx .fx-view .fx-trilhos .fx-fila218{outline:2px solid #118078;outline-offset:1px}
+ .fx .fx-trilhos .fx-col,.fx .fx-trilhos .fx-unidade{scroll-margin-top:62px}
+ .fx .fx-view .os211-farol button,.fx .fx-view .os211-escolha button,.fx .fx-view .os211-trajeto button,
+ .fx .fx-view .fx-main .fx-btn,.fx .fx-view .fx-head .fx-btn,.fx .fx-view .fx-main summary,
+ .fx .fx-view .fx-main .s214-nav button,.fx .fx-view .fx-main .s214-top .fx-btn,
+ .fx .fx-view .fx-main .fx-trilhos .fx-move .fx-btn,.fx .fx-view .fx-main .fx-stats .fx-btn{min-height:44px}
+ .fx .fx-view .os211-escolha button,.fx .fx-view .os211-trajeto button{min-width:44px}
+ .fx .fx-view .fx-main summary{align-content:center}
+ .fx .fx-view .fx-main :is(input:not([type=checkbox],[type=radio]),select,textarea){font-size:16px;min-height:44px}
+ .fx .fx-view .fx-wrap{
+  padding-inline-start:max(12px,env(safe-area-inset-left));
+  padding-inline-end:max(12px,env(safe-area-inset-right))
+ }
+ .fx .fx-view .fx-head>.fx-wrap{padding-top:max(8px,env(safe-area-inset-top))}
+ .fx .fx-view .fx-top .os211-acoes{flex-wrap:wrap}
+ .fx .fx-view .fx-top .os211-escolha{flex:1 1 190px}
+ .fx .fx-view .fx-top .os211-acoes:has(.fx-pular218)>.fx-btn{width:auto}
+}
+@media screen and (max-width:620px){
+ .fx .fx-view .fx-top .os211-acoes .os211-escolha{flex:1 1 100%}
+ .fx .fx-view .fx-top .os211-acoes>.fx-btn,.fx .fx-view .os211-acoes .fx-pular218{flex:1 1 auto}
+ .fx .fx-view .fx-head>.fx-row{column-gap:6px}
+ .fx .fx-view .fx-head .fx-btn{flex:auto}
+ .fx .fx-view .fx-head .fx-brand::before{content:none}
+ .fx .fx-view .fx-head .fx-badge{max-width:100%;white-space:normal}
+ .fx .fx-view .fx-filas218{gap:4px}
+ .fx .fx-view .fx-top:has(>.fx-pular218){display:flex;flex-direction:row;align-items:center}
+ .fx .fx-view .fx-top:has(>.fx-pular218)>div:first-child{flex:1 1 130px}
+ .fx .fx-view .fx-top:has(>.fx-pular218) .fx-pular218{flex:auto}
+ .fx .fx-view .fx-head>.fx-wrap.fx-row:has([data-cfg="inicio"]){
+  display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 6px
+ }
+ .fx .fx-view .fx-head>.fx-wrap:has([data-cfg="inicio"]) .fx-badge{grid-column:2/-1;justify-self:end;text-align:center}
+ .fx .fx-view .fx-head>.fx-wrap:has([data-cfg="inicio"]) .fx-row>b{grid-column:1/-1;line-height:1.5}
+ .fx .fx-view .fx-head>.fx-wrap [data-cfg="inicio"]{white-space:normal;line-height:1.15;overflow-wrap:anywhere;padding-inline:4px}
+ .fx .fx-view .fx-head .fx-btn{min-width:44px}
+ .fx .fx-view .fx-head:has([data-cfg="inicio"]) .fx-brand{gap:4px;font-size:16px}
+ .fx .fx-view .fx-head:has([data-cfg="inicio"]) .v210-brand{display:none}
+}
+@media screen and (max-height:500px) and (orientation:landscape){
+ .fx .fx-view .fx-filas218{position:static;padding-block:3px}
+ .fx .fx-view .fx-top .os211-farol button{flex-direction:row}
+ .fx .fx-view .fx-navegacao-app button{flex-direction:row}
+}
