@@ -293,3 +293,12 @@ O dono autorizou no chat do PCP “pode fazer tudo isso junto com os jpgs do des
 ## D-045 · 26/12/2026 · Publicação do controle de baixas do Pontus na v216
 
 Fonte do pedido e da autorização do dono no chat, “subir e publicar”. Registrado por codex. Na conferência da gestão, separar a situação da ordem no Mubi da confirmação de execução e do crédito de instalação. Manter fechamentos, lançamentos anteriores e vínculos reais. As pistas da agenda não autorizam atribuição automática de equipe. Aplica-se ao controle de entregas, ao lote e às funções pcp-mubisys e pcp-sync. Ver docs/planos/2026-12-26-pontus-216.md.
+
+
+## D-046 · 28/12/2026 · Navegação do PCP no celular e no computador
+
+“sem mudar nada do conteúdo só melhorar a navegação”. Aplicar o padrão de
+aplicativo do painel aos dois formatos, mantendo conteúdos, ações e permissões.
+
+Fonte no pedido do dono em conversa de 28/12/2026. Registro por Codex.
+Aplicação em casa.js, index.html, styles.css, fluxo-pcp, equipe e ranking.

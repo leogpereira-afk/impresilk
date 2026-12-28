@@ -129,5 +129,15 @@
   window.addEventListener('storage',e=>{if(e.key==='impresilk_inst_cracha'){if(!e.newValue)mostrarLogin();else if(!acompanhamentoPausado)carregar();}});
   setInterval(()=>{if(!document.hidden&&!$('ranking-conteudo').hidden&&!ocupado)carregar();},300000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('ranking-conteudo').hidden&&!ocupado)carregar();});
+  document.addEventListener('click', e => {
+    const botao = e.target.closest('#ranking-nav button');
+    if (!botao || $('ranking-conteudo').hidden) return;
+    const destino = botao.dataset.atalho;
+    if (destino === 'resumo') { document.querySelector('main').scrollTop = 0; return; }
+    const el = document.querySelector({equipes:'.ranking-lista-cabecalho',busca:'#ranking-busca',ajuda:'.ranking-explicacao'}[destino]);
+    if (destino === 'ajuda') el.open = true;
+    el.scrollIntoView({block:'start'});
+    if (destino === 'busca') el.focus();
+  });
   if(AUTH.temCracha())carregar();else mostrarLogin();
 })();

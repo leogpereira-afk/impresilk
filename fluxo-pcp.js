@@ -1186,6 +1186,35 @@ function correntes211(linhas,resumo){
   return {...o,prazo,faixa};
  });
 }
+// O menu do perfil já foi filtrado pela aplicação. O rodapé e a lista ampliada
+// usam os mesmos destinos e o comando nav já existente.
+function navegacaoFluxo(menu,expandido=false){
+ const icones={
+  quadro:'M3 4h18v16H3zM9 4v16m6-16v16',
+  carteira:'M4 7h16v13H4zM9 7V4h6v3M4 12h16M12 11v3',
+  roteiro:'M4 5h16M4 12h16M4 19h16M8 3v4M15 10v4M9 17v4',
+  central:'M3 6h18v15H3zM8 3v6M16 3v6M3 11h18M9 16l2 2 4-4',
+  pranchas:'M3 4h18v16H3zM3 16l6-6 7 7 3-4 2 2M16 8h.01',
+  setores:'M3 4h7v16H3zM10 4h11v8H10zM10 12h11v8H10z',
+ };
+ const curtos={carteira:'O.S.',central:'Planejar',pranchas:'JPGs'};
+ const ativo=v=>v===rota||v==='central'&&(rota==='prever-caminho'||noPlano208()&&!menu.some(m=>m[0]===rota));
+ const direto=menu.length>5?menu.slice(0,4):menu;
+ const item=([v,l])=>{
+  const icone=icones[v]||'M4 5h16v14H4zM4 10h16';
+  return '<button type="button" aria-label="'+h(l)+'" title="'+h(l)+'" data-fx="nav" data-key="'+h(v)+'"'+(ativo(v)?' class="fx-selected" aria-current="page"':'')+'>'+
+    '<svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icone+'"/></svg>'+
+    '<span>'+h(expandido?l:curtos[v]||l)+'</span></button>';
+ };
+ if(expandido)return '<div class="fx-lista-telas">'+menu.map(item).join('')+'</div>';
+ if(['configuracoes','acessos'].includes(rota)||!menu.length)return '';
+ // O modelo inerte evita expor atalhos duplicados a leitores de tela.
+ const mais=menu.length>5?'<button type="button" data-fx="mais-telas" aria-haspopup="dialog" class="'+
+   (direto.some(([v])=>ativo(v))?'':'fx-selected')+'"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg><span>Mais</span></button>'+
+   '<template data-lista-telas>'+navegacaoFluxo(menu,true)+'</template>':'';
+ return '<nav class="fx-nav fx-navegacao-app" aria-label="Atalhos da produção">'+direto.map(item).join('')+mais+'</nav>';
+}
+
 function barraTitulo(){
  const {ctx,s}=ui;
  let menu=ctx.posto?[['quadro','Meu posto']]:ctx.pcp||ctx.gestao?[['quadro','Quadro'],['carteira','Todas as O.S.'],['roteiro','Roteiro'],['pranchas','JPGs e aprovação'],['materiais','Suprimentos'],['visitas','Instalação'],['metricas','Indicadores'],['historico','Histórico']]:[['pranchas',ctx.design?'JPGs do Design':'Aprovações']];
@@ -1201,7 +1230,7 @@ function barraTitulo(){
  (fila.length?'<div class="fx-sync">Aguardando envio nesta sessão. '+btn('Tentar enviar','reenviar')+btn('Rever sem reenviar','desfazer-envio')+'</div>':'')+
  '<div class="fx-top fx-between fx-row"><div><small>PRODUÇÃO &nbsp; / &nbsp; '+h(ctx.funcao)+'</small><h1>'+(ctx.posto?'Meu trabalho':rota==='configuracoes'?'Configurações do sistema':rota==='acessos'?'Configurações':'Fluxo por setor')+'</h1></div>'+
  (rota==='configuracoes'?bc209('← Voltar ao trabalho','voltar'):rota==='acessos'?btn('Voltar ao quadro','nav','quadro','fx-primary'):seletor211(s,ctx))+
- '</div><nav class="fx-nav" '+(['configuracoes','acessos'].includes(rota)?'hidden':'')+'>'+menu.map(([v,l])=>btn(l,'nav',v,(v===rota||v==='central'&&rota==='prever-caminho'||v==='central'&&noPlano208()&&!menu.some(m=>m[0]===rota))?'fx-selected':'')).join('')+'</nav><main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
+ '</div>'+navegacaoFluxo(menu)+'<main class="fx-main"></main><footer class="fx-footer">'+h(s.fontes?.origem||'PCP')+' · '+h(data(ctx.agora))+' · Revisão '+s.versao+'</footer></div>';
 }
 function render(){
  if(ui.ctx?.design){rota='pranchas';tid=''}
@@ -4862,6 +4891,12 @@ async function acao(op,id,el){
  if(op==='voltar')return abrir(['quadro','carteira','roteiro','metricas','materiais','setores','central','recursos'].includes(ramo)?ramo:'quadro');
  if(op==='mapa-setor'&&mostraMapa()&&by(mapaAtual(),id).id){filtro='';filaSetor=id;return abrir('setores')}
  if(op==='ajuste'&&ui.ctx.gestao){abaAjuste=id;return render()}
+ if(op==='mais-telas'){
+  const lista=conteudo.querySelector('template[data-lista-telas]');
+  if(lista)modal('<h2>Fluxo por setor</h2>'+lista.innerHTML);
+  return;
+ }
+ if(op==='nav'&&el.closest?.('.fx-lista-telas'))fechar();
  if(op==='nav'){emEtapas214='';filtro='';filaSetor='';marcado='';return abrir(id)}
  if(op==='mover')return escolher(by(ui.s.tarefas,id));
  if(op==='abrir-maquina'){

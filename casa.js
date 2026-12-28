@@ -759,21 +759,152 @@ function barrasCasa(itens, fmt) {
 }
 
 function initCasa() {
-  const btn = document.getElementById('btn-menu');
-  const fundo = document.getElementById('nav-fundo');
-  const abrir = () => {
-    document.body.classList.add('nav-aberta');
-    if (fundo) fundo.hidden = false;
+  const porId = id => document.getElementById(id);
+  const tabs = porId('tabs'), btn = porId('btn-menu'), mais = porId('pcp-mais');
+  if (!tabs || !mais || tabs.dataset.iniciado) return;
+  tabs.dataset.iniciado = '1';
+  const fundo = porId('nav-fundo'), busca = porId('pcp-busca'), fixar = porId('pcp-fixar');
+  const acoes = porId('pcp-acoes'), opcoes = porId('pcp-opcoes');
+  const area = porId('pcp-conteudo'), barra = porId('pcp-atalhos');
+  const abas = [...tabs.querySelectorAll('.tab')];
+  const desktop = window.matchMedia('(min-width:1024px)');
+  let origem, fixado = false;
+  try { fixado = localStorage.getItem('pcp:menu-fixo') === '1'; } catch { /* Preferência opcional. */ }
+  const fixo = () => desktop.matches && fixado;
+  const aberta = () => document.body.classList.contains('nav-aberta');
+  const normalizar = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const permitida = aba => !aba.classList.contains('hidden');
+  const visivel = aba => permitida(aba) && !aba.hidden;
+  function filtrar() {
+    const termo = normalizar(busca.value);
+    for (const aba of abas) aba.hidden = !!termo && !normalizar(aba.textContent).includes(termo);
+    for (const grupo of tabs.querySelectorAll('.nav-grupo')) {
+      let item = grupo.nextElementSibling;
+      grupo.hidden = true;
+      while (item?.classList.contains('tab')) {
+        if (visivel(item)) { grupo.hidden = false; break; }
+        item = item.nextElementSibling;
+      }
+    }
+    porId('pcp-vazio').hidden = abas.some(visivel);
+  }
+  // Os atalhos delegam ao botão original, inclusive o recorte e as consultas da aba.
+  const caminhos = {
+    pcp:'M9 5H5v16h14V5h-4M9 3h6v4H9zM9 12h6M9 16h6',
+    programacao:'M3 17V5h12v12H9M15 9h4l3 4v4h-2M7 15a2 2 0 1 0 .01 0M18 15a2 2 0 1 0 .01 0',
+    execucao:'M13 2 3 14h8l-1 8 11-12h-9z',
+    entregas:'M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5',
+    agenda:'M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 14h2M14 14h2',
+    painel:'M4 20V9h4v11zM10 20V4h4v16zM16 20v-8h4v8z',
+    performance:'M3 16l6-6 4 4 8-9M15 5h6v6',
+    retrabalho:'M3 10a9 9 0 1 1 1 7M3 4v6h6',
+    finalizados:'M4 12l5 5 11-11'
   };
-  const fechar = () => {
-    document.body.classList.remove('nav-aberta');
-    if (fundo) fundo.hidden = true;
+  const atalhos = new Map();
+  for (const [nome, caminho] of Object.entries(caminhos)) {
+    const alvo = abas.find(a => a.dataset.tab === nome && !a.dataset.vista);
+    if (!alvo) continue;
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round"><path d="' + caminho + '"/></svg><span></span>';
+    item.querySelector('span').textContent = alvo.lastChild.textContent.trim();
+    item.onclick = () => {
+      if (!permitida(alvo)) return;
+      if (alvo.classList.contains('active')) area.scrollTo({top:0,left:0});
+      else alvo.click();
+    };
+    barra.insertBefore(item, mais);
+    atalhos.set(alvo,item);
+  }
+  function atualizar() {
+    filtrar();
+    let exibidos = 0, ativo = false;
+    const atual = abas.find(a => visivel(a) && a.classList.contains('active') && !a.dataset.vista)
+      || abas.find(a => permitida(a) && a.classList.contains('active'));
+    for (const aba of abas) {
+      if (aba === atual) aba.setAttribute('aria-current','page');
+      else aba.removeAttribute('aria-current');
+    }
+    for (const [alvo,item] of atalhos) {
+      item.hidden = !permitida(alvo) || exibidos >= 4;
+      if (!item.hidden) exibidos++;
+      if (!item.hidden && alvo === atual) { ativo = true; item.setAttribute('aria-current','page'); }
+      else item.removeAttribute('aria-current');
+    }
+    mais.classList.toggle('imp-atual', !ativo);
+  }
+  const observar = new MutationObserver(atualizar);
+  for (const aba of abas) observar.observe(aba,{attributes:true,attributeFilter:['class']});
+  atualizar();
+  function ferramentas(valor) {
+    acoes.classList.toggle('pcp-mostrar', valor);
+    opcoes.setAttribute('aria-expanded', String(valor));
+  }
+  function menu(valor) {
+    document.body.classList.toggle('nav-aberta', valor);
+    fundo.hidden = !valor;
+    btn.setAttribute('aria-expanded', String(valor || fixo()));
+    mais.setAttribute('aria-expanded', String(valor));
+    for (const el of [btn.closest('header'), area, barra]) el.inert = valor;
+    busca.value = '';
+    filtrar();
+    if (valor) {
+      ferramentas(false);
+      tabs.scrollTop = 0;
+      (desktop.matches ? busca : porId('pcp-fechar')).focus();
+    } else if (origem) {
+      origem.focus({preventScroll:true});
+      origem = null;
+    }
+  }
+  function ajustar() {
+    porId('app').classList.toggle('pcp-fixo', fixo());
+    btn.setAttribute('aria-label',fixo() ? 'Recolher lateral' : 'Abrir menu');
+    fixar.title = fixo() ? 'Recolher lateral' : 'Fixar menu lateral';
+    fixar.setAttribute('aria-label',fixar.title);
+    ferramentas(false);
+    menu(false);
+  }
+  function alternar() {
+    fixado = !fixado;
+    try { localStorage.setItem('pcp:menu-fixo', fixado ? '1' : '0'); } catch { /* Mantém nesta aba. */ }
+    ajustar();
+    btn.focus();
+  }
+  function abrir(e) { origem = e.currentTarget; menu(true); }
+  fixar.onclick = alternar;
+  btn.onclick = e => fixo() ? alternar() : abrir(e);
+  mais.onclick = e => {
+    if (fixo()) { tabs.scrollTop = 0; busca.focus(); }
+    else abrir(e);
   };
-  if (btn) btn.onclick = () => (document.body.classList.contains('nav-aberta') ? fechar() : abrir());
-  if (fundo) fundo.onclick = fechar;
-  document.querySelectorAll('#tabs .tab').forEach(t => {
-    t.addEventListener('click', fechar);
+  porId('pcp-fechar').onclick = fundo.onclick = () => menu(false);
+  abas.forEach(a => a.addEventListener('click', () => menu(false)));
+  busca.oninput = filtrar;
+  busca.onkeydown = e => {
+    if (e.key === 'Enter' && busca.value.trim()) { e.preventDefault(); abas.find(visivel)?.click(); }
+  };
+  opcoes.onclick = () => ferramentas(!acoes.classList.contains('pcp-mostrar'));
+  document.addEventListener('click', e => {
+    if (!opcoes.contains(e.target)) ferramentas(false);
   });
+  document.addEventListener('focusin', e => {
+    if (!acoes.contains(e.target) && !opcoes.contains(e.target)) ferramentas(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      if (aberta()) { e.preventDefault(); menu(false); }
+      else if (acoes.classList.contains('pcp-mostrar')) { ferramentas(false); opcoes.focus(); }
+      else if (e.target === busca) { busca.value = ''; filtrar(); }
+    }
+    if (e.key !== 'Tab' || !aberta()) return;
+    const lista = [...tabs.querySelectorAll('button,input')].filter(el => el.getClientRects().length);
+    const primeiro = lista[0], ultimo = lista.at(-1);
+    if (e.shiftKey && e.target === primeiro) { e.preventDefault(); ultimo.focus(); }
+    else if (!e.shiftKey && e.target === ultimo) { e.preventDefault(); primeiro.focus(); }
+  });
+  desktop.addEventListener('change', ajustar);
+  ajustar();
 }
 
 /* O LANÇAMENTO NA O.S., SEM TELA (F13).
@@ -5480,7 +5611,7 @@ function renderPlantoesCasa() {
       // deixava a pessoa procurando onde foi parar o que ela mandou editar.
       const alvo = document.querySelector('#panel-plantoes [data-quadro="pl-form"]');
       if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      else window.scrollTo({ top: 0, behavior: 'smooth' });
+      else document.getElementById('pcp-conteudo')?.scrollTo?.({ top: 0, behavior: 'smooth' });
     };
   });
   el.querySelectorAll('[data-del-pl]').forEach(btn => {

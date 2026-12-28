@@ -1151,7 +1151,7 @@ function initTabs() {
       if (tab === 'performance' && typeof perdasInvalidar === 'function') perdasInvalidar();
       STORE.pull(refreshAposPull);
       renderActiveTab();
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      document.getElementById('pcp-conteudo')?.scrollTo?.({ top: 0, left: 0, behavior: 'instant' });
     };
   });
 }

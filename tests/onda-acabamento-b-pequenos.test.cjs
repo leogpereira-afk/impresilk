@@ -184,9 +184,10 @@ test('celular: o equipe.js está na casca do sw.js e no equipe.html com a mesma 
      mensagem. Base v196: renderList consulta as rotas autorizadas da equipe;
      a ficha e as ações de execução permanecem iguais. Entrada Google: o Sair
      deste celular também chama EntradaGoogle.aoSair. Na v202 a ficha e a
-     limpeza do veículo preservam a edição anterior durante a atualização. */
+     limpeza do veículo preservam a edição anterior durante a atualização.
+     v217 acrescenta atalhos para rolar a lista de instalações, sem editar O.S. */
   const hash = crypto.createHash('sha256').update(ler('equipe.js')).digest('hex');
-  assert.equal(hash, 'dec53c972a60524813539c78a7f26c4287e9087c0b96548aa3abfd6cf4d60b25', 'o equipe.js mudou: confira se foi de propósito e troque o número');
+  assert.equal(hash, 'd530538807f4b1113d9ffb1c34102ff809a75e6d93ce016b315dd8e6af6b57b1', 'o equipe.js mudou: confira se foi de propósito e troque o número');
 });
 
 /* ═══════════ 8. F25: o bônus manual antigo é só leitura no PCP ═══════════ */

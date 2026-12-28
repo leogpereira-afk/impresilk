@@ -1975,4 +1975,20 @@ function salvarLimpezaCarro(g, est) {
   return n;
 }
 
+// Só desloca a lista já disponível para este crachá. A saída permanece separada.
+document.addEventListener('DOMContentLoaded', () => {
+  const atalhos = document.getElementById('eq-atalhos');
+  if (!atalhos) return;
+  atalhos.onclick = e => {
+    const botao = e.target.closest('[data-atalho]');
+    if (!botao) return;
+    const chave = botao.dataset.atalho;
+    const area = document.getElementById('eq-conteudo');
+    if (chave === 'inicio') { area.scrollTop = 0; return; }
+    const alvo = area.querySelector({rotas:'#eq-rotas',hoje:'.eq-grupo',finalizadas:'.eq-finalizadas'}[chave]);
+    if (!alvo) return;
+    if (chave === 'finalizadas') alvo.open = true;
+    alvo.scrollIntoView({block:'start'});
+  };
+});
 document.addEventListener('DOMContentLoaded', initSelect);

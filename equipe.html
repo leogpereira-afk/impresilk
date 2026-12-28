@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Impresilk">
-  <link rel="stylesheet" href="styles.css?v=v216">
+  <link rel="stylesheet" href="styles.css?v=v217">
 </head>
 <body class="equipe-app">
 
@@ -40,6 +40,7 @@
         <span id="user-badge"></span>
       </div>
     </header>
+    <div id="eq-conteudo" tabindex="-1">
     <div id="frase-bar" class="frase-bar"></div>
     <div id="eq-avisos" class="eq-avisos" aria-live="polite"></div>
     <div id="eq-rotas"></div>
@@ -47,6 +48,13 @@
     <div class="eq-rodape">
       <button type="button" class="btn-ghost" id="eq-trocar">Sair deste celular</button>
     </div>
+    </div>
+    <nav class="imp-atalhos" id="eq-atalhos" aria-label="Atalhos das instalações">
+      <button type="button" data-atalho="inicio"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg><span>Início</span></button>
+      <button type="button" data-atalho="rotas"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16M8 3v4M15 10v4M9 17v4"/></svg><span>Rotas</span></button>
+      <button type="button" data-atalho="hoje"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v16H4zM8 3v4M16 3v4M4 10h16M8 14h2M14 14h2"/></svg><span>Hoje</span></button>
+      <button type="button" data-atalho="finalizadas"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l5 5 11-11"/></svg><span>Finalizadas</span></button>
+    </nav>
   </div>
 
   <!-- Modal -->
@@ -75,19 +83,19 @@
     <div class="celebra-box" id="celebra-box"></div>
   </div>
 
-  <script src="config.js?v=v216"></script>
-  <script src="logo.js?v=v216"></script>
-  <script src="frases.js?v=v216"></script>
-  <script src="privacidade-valores.js?v=v216"></script>
-  <script src="store.js?v=v216"></script>
-  <script src="entrada-google.js?v=v216"></script>
-  <script src="auth.js?v=v216"></script>
-  <script src="operacao.js?v=v216"></script>
-  <script src="entrega-item.js?v=v216"></script>
-  <link rel="stylesheet" href="rotas-equipe.css?v=v216">
-  <script src="rotas.js?v=v216"></script>
-  <script src="rotas-equipe.js?v=v216"></script>
-  <script src="equipe.js?v=v216"></script>
+  <script src="config.js?v=v217"></script>
+  <script src="logo.js?v=v217"></script>
+  <script src="frases.js?v=v217"></script>
+  <script src="privacidade-valores.js?v=v217"></script>
+  <script src="store.js?v=v217"></script>
+  <script src="entrada-google.js?v=v217"></script>
+  <script src="auth.js?v=v217"></script>
+  <script src="operacao.js?v=v217"></script>
+  <script src="entrega-item.js?v=v217"></script>
+  <link rel="stylesheet" href="rotas-equipe.css?v=v217">
+  <script src="rotas.js?v=v217"></script>
+  <script src="rotas-equipe.js?v=v217"></script>
+  <script src="equipe.js?v=v217"></script>
   <script>
   /* Service worker + AVISO DE VERSÃO NOVA (o mesmo da gestão, index.html).
      O navegador só confere o sw.js numa navegação, e o espelho fica aberto

@@ -11,13 +11,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Impresilk">
-  <link rel="stylesheet" href="styles.css?v=v216">
-  <link rel="stylesheet" href="performance-layout.css?v=v216">
-  <link rel="stylesheet" href="performance-dashboards.css?v=v216">
-<link rel="stylesheet" href="demandas.css?v=v216">
-  <link rel="stylesheet" href="silk-design.css?v=v216">
-  <link rel="stylesheet" href="rotas.css?v=v216">
-  <link rel="stylesheet" href="fluxo-pcp.css?v=v216">
+  <link rel="stylesheet" href="styles.css?v=v217">
+  <link rel="stylesheet" href="performance-layout.css?v=v217">
+  <link rel="stylesheet" href="performance-dashboards.css?v=v217">
+<link rel="stylesheet" href="demandas.css?v=v217">
+  <link rel="stylesheet" href="silk-design.css?v=v217">
+  <link rel="stylesheet" href="rotas.css?v=v217">
+  <link rel="stylesheet" href="fluxo-pcp.css?v=v217">
 </head>
 <body>
 
@@ -78,28 +78,29 @@
 
     <!-- Topbar -->
     <header class="topbar">
+        <button class="btn-ghost btn-sm" id="btn-menu" type="button" aria-controls="tabs" aria-expanded="false" aria-label="Abrir menu" title="Menu"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M4 12h16M4 19h16"/></svg></button>
       <img class="logo-img" id="topbar-logo" alt="Impresilk">
       <div class="topbar-user">
         <span id="user-badge"></span>
         <span id="topbar-date" class="topbar-date"></span>
       </div>
       <div class="topbar-actions">
-        <button class="btn-ghost btn-sm" id="btn-menu" aria-label="Abrir menu" title="Menu">☰</button>
+        <button class="btn-primary btn-sm edit-only" id="btn-nova-os">+ Nova O.S</button>
+        <button type="button" id="sync-indicator" class="sync-indicator ok" title="Status de sincronização">✅</button>
+        <button type="button" id="pcp-opcoes" class="btn-ghost" aria-expanded="false" aria-controls="pcp-acoes" aria-label="Ações e conta"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg><span>Ações</span></button>
+        <div id="pcp-acoes" aria-label="Ações e conta" role="group">
         <button class="btn-ghost btn-sm admin-only" id="btn-espelhos" title="Espelhos somente-leitura para instaladores e comercial">🪞 Espelhos</button>
         <button class="btn-ghost btn-sm edit-only" id="btn-import-pdf" title="Importar O.S a partir do PDF do ERP">📄 Importar PDF</button>
-        <button class="btn-primary btn-sm edit-only" id="btn-nova-os">+ Nova O.S</button>
         <button type="button" id="fx-gestao" class="btn-ghost btn-sm" hidden>Fluxo por setor</button>
         <button class="btn-ghost btn-sm" id="btn-equipe" title="Quem está na empresa hoje (fichas do RH)">👥 Equipe</button>
         <button class="btn-ghost btn-sm" id="btn-instrucoes" title="Como usar o sistema">❔ Instruções</button>
         <button class="btn-ghost btn-sm" id="btn-verificar" title="Conferir no servidor se as O.S foram salvas na nuvem">☁️ Verificar</button>
-        <button type="button" id="sync-indicator" class="sync-indicator ok" title="Status de sincronização">✅</button>
         <button class="btn-ghost btn-sm" id="btn-senha" title="Trocar a minha senha" aria-label="Trocar a minha senha">🔑</button>
         <button class="btn-ghost btn-sm" id="btn-logout" title="Sair" aria-label="Sair">⏻</button>
+        </div>
       </div>
     </header>
 
-    <!-- Frase motivacional -->
-    <div id="frase-bar" class="frase-bar"></div>
 
     <div id="nav-fundo" class="nav-fundo" hidden></div>
     <div class="app-body">
@@ -108,7 +109,10 @@
       <div class="nav-marca">
         <img class="nav-logo" id="nav-logo" alt="">
         <span>Impresilk</span>
+        <button type="button" id="pcp-fixar" aria-label="Fixar menu lateral" title="Fixar menu lateral"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4h16v16H4zM10 4v16M14 9l3 3-3 3"/></svg></button>
+        <button type="button" id="pcp-fechar" aria-label="Fechar menu"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
+      <label class="pcp-busca"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0"/></svg><input id="pcp-busca" type="search" placeholder="Buscar no menu" aria-label="Buscar no menu" enterkeyhint="go"></label>
       <p class="nav-grupo">Operação</p>
       <button class="tab active" data-tab="pcp"><span class="nav-emoji" aria-hidden="true">📋</span> PCP</button>
       <button class="tab" data-tab="programacao"><span class="nav-emoji" aria-hidden="true">🚚</span> Instalação</button>
@@ -135,10 +139,12 @@
       <p class="nav-grupo">Casa</p>
       <button class="tab" data-tab="painel"><span class="nav-emoji" aria-hidden="true">📊</span> Painel</button>
       <button class="tab" data-tab="controle"><span class="nav-emoji" aria-hidden="true">⚙️</span> Configurações</button>
+      <p id="pcp-vazio" role="status" hidden>Nenhum atalho encontrado.</p>
     </nav>
 
     <!-- Panels -->
-    <main>
+    <main id="pcp-conteudo" tabindex="-1">
+      <div id="frase-bar" class="frase-bar"></div>
       <section class="tab-panel" data-panel="painel" id="panel-painel"></section>
       <section class="tab-panel active" data-panel="pcp" id="panel-pcp"></section>
       <section class="tab-panel" data-panel="programacao" id="panel-programacao"></section>
@@ -153,6 +159,9 @@
       <section class="tab-panel" data-panel="controle" id="panel-controle"></section>
     </main>
     </div>
+    <nav class="imp-atalhos" id="pcp-atalhos" aria-label="Atalhos do PCP">
+      <button type="button" id="pcp-mais" aria-controls="tabs" aria-expanded="false"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span>Mais</span></button>
+    </nav>
   </div>
 
   <!-- Modal da O.S -->
@@ -209,42 +218,42 @@
        importar O.S a partir do PDF do ERP. Passou a ser carregada na hora em
        que alguem clica em "Importar PDF" -- ver garantirPdfJs() no app.js. -->
 
-  <script src="config.js?v=v216"></script>
-  <script src="logo.js?v=v216"></script>
-  <script src="frases.js?v=v216"></script>
-  <script src="privacidade-valores.js?v=v216"></script>
-  <script src="store.js?v=v216"></script>
-  <script src="entrada-google.js?v=v216"></script>
-  <script src="auth.js?v=v216"></script>
-  <script src="operacao.js?v=v216"></script>
-  <script src="operacao-revisao.js?v=v216"></script>
-  <script src="divisao.js?v=v216"></script>
-  <script src="regras.js?v=v216"></script>
-  <script src="entrega-item.js?v=v216"></script>
-  <script src="conferencia-entrega.js?v=v216"></script>
-  <script src="diagnostico-itens.js?v=v216"></script>
-  <script src="alertas-sync.js?v=v216"></script>
-  <script src="relatorios-pcp.js?v=v216"></script>
-  <script src="app.js?v=v216"></script>
-  <script src="demandas.js?v=v216"></script>
-<script src="casa.js?v=v216"></script>
-  <script src="rotas.js?v=v216"></script>
-  <script src="rotas-sync.js?v=v216"></script>
-  <script src="rotas-ui.js?v=v216"></script>
-  <script src="fluxo-pranchas.js?v=v216"></script>
-  <script src="fluxo-visitas.js?v=v216"></script>
-  <script src="fluxo-pcp.js?v=v216"></script>
-  <script src="relatorios-entregas.js?v=v216"></script>
-  <script src="comissao.js?v=v216"></script>
-  <script src="comissao-ui.js?v=v216"></script>
-  <script src="performance.js?v=v216"></script>
-  <script src="alocacao-ui.js?v=v216"></script>
-  <script src="perdas.js?v=v216"></script>
-  <script src="performance-dashboards.js?v=v216"></script>
-  <script src="conferencia-entrega-ui.js?v=v216"></script>
-  <script src="controle-entrega-ui.js?v=v216"></script>
-  <script src="lote.js?v=v216"></script>
-  <script src="entregas-os.js?v=v216"></script>
+  <script src="config.js?v=v217"></script>
+  <script src="logo.js?v=v217"></script>
+  <script src="frases.js?v=v217"></script>
+  <script src="privacidade-valores.js?v=v217"></script>
+  <script src="store.js?v=v217"></script>
+  <script src="entrada-google.js?v=v217"></script>
+  <script src="auth.js?v=v217"></script>
+  <script src="operacao.js?v=v217"></script>
+  <script src="operacao-revisao.js?v=v217"></script>
+  <script src="divisao.js?v=v217"></script>
+  <script src="regras.js?v=v217"></script>
+  <script src="entrega-item.js?v=v217"></script>
+  <script src="conferencia-entrega.js?v=v217"></script>
+  <script src="diagnostico-itens.js?v=v217"></script>
+  <script src="alertas-sync.js?v=v217"></script>
+  <script src="relatorios-pcp.js?v=v217"></script>
+  <script src="app.js?v=v217"></script>
+  <script src="demandas.js?v=v217"></script>
+<script src="casa.js?v=v217"></script>
+  <script src="rotas.js?v=v217"></script>
+  <script src="rotas-sync.js?v=v217"></script>
+  <script src="rotas-ui.js?v=v217"></script>
+  <script src="fluxo-pranchas.js?v=v217"></script>
+  <script src="fluxo-visitas.js?v=v217"></script>
+  <script src="fluxo-pcp.js?v=v217"></script>
+  <script src="relatorios-entregas.js?v=v217"></script>
+  <script src="comissao.js?v=v217"></script>
+  <script src="comissao-ui.js?v=v217"></script>
+  <script src="performance.js?v=v217"></script>
+  <script src="alocacao-ui.js?v=v217"></script>
+  <script src="perdas.js?v=v217"></script>
+  <script src="performance-dashboards.js?v=v217"></script>
+  <script src="conferencia-entrega-ui.js?v=v217"></script>
+  <script src="controle-entrega-ui.js?v=v217"></script>
+  <script src="lote.js?v=v217"></script>
+  <script src="entregas-os.js?v=v217"></script>
   <script>
   /* Service worker + AVISO DE VERSÃO NOVA.
      O sw.js faz skipWaiting/claim, então a versão nova assume assim que o
