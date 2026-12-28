@@ -261,6 +261,7 @@ export function visao(s,ctx){
   if(ctx.gestao){vista.acessos=s.acessos;vista.aprovadores=s.aprovadores;vista.terminais=s.terminais.map(({id,nome,setores,ate,revogado})=>({id,nome,setores,ate,revogado}))}
  }
  exibirEstrutura(s,ctx,vista,ampla);
+ if(s.piloto&&(ampla||ctx.posto))apresentarFila219(s,vista,ampla);
  if(ampla&&s.piloto){
   projetarProdutos(s,vista,ctx.gestao);
   vista.setores214=setores214(vista);
@@ -800,6 +801,58 @@ function operacao(s,c,ctx,distribuicao=false){
  default:exigir(false,'Operação desconhecida.');
  }
 }
+// A sequência é uma preferência compartilhada de leitura do PCP. Não altera
+// os registros operacionais, o grafo, a prioridade nem a entrada em máquina.
+function abertas219(s) {
+ const areas=new Set(organizacao210(catalogo(s)).map(k=>k.id));
+ const ordens=new Set(s.os.filter(o=>o.empresa===s.empresa&&!o.encerrada&&!o.cancelada).map(o=>o.id));
+ const setores=new Map();
+ for(const t of s.tarefas){
+  if(final(t)||t.revisar||!ordens.has(t.osId))continue;
+  const area=area210(t),setor=areas.has(area)?area:t.setorId;
+  if(!setores.has(setor))setores.set(setor,[]);
+  setores.get(setor).push(t);
+ }
+ return setores;
+}
+function ordenarFila219(s,c,ctx){
+ exigir(s.piloto===true&&ctx.pcp===true&&!ctx.posto&&!ctx.design&&Number.isSafeInteger(ctx.agora),'Somente o PCP pode ordenar a fila.',403);
+ pessoa(s,ctx.id);
+ const ids=originais(c.ids);
+ exigir(ids.length>=2&&ids.length===c.ids.length&&ids.length<=s.tarefas.length,'Selecione cartões diferentes.');
+ const tarefas=abertas219(s).get(c.setor);
+ exigir(tarefas,'Revise a fila selecionada.',409);
+ const todos=new Set(tarefas.map(t=>t.id));
+ exigir(todos.size===tarefas.length&&ids.every(id=>todos.has(id)),'Um cartão mudou de fila ou precisa de revisão. Atualize o quadro.',409);
+ const gravadas=s.ordens219||[];
+ const ranks=new Map((gravadas.find(f=>f.setor===c.setor)?.ids||[]).map((id,i)=>[id,i]));
+ const pos=t=>ranks.get(t.id)??Number.MAX_SAFE_INTEGER;
+ const chegada=t=>t.filaMaquina||t.passagens?.at(-1)?.entrada||Infinity;
+ tarefas.sort((a,b)=>pos(a)-pos(b)||Number(!!b.prioridade)-Number(!!a.prioridade)||chegada(a)-chegada(b));
+ // Quando há filtro (máquina, etapa ou O.S.), só permutar as posições do recorte.
+ const recorte=new Set(ids);
+ let i=0;
+ const sequencia=tarefas.map(t=>recorte.has(t.id)?ids[i++]:t.id);
+ s.ordens219=trocar(gravadas,{setor:c.setor,ids:sequencia},'setor');
+ s.versao++;
+ s.eventos.push({id:c.evento,por:ctx.id});s.eventos=s.eventos.slice(-2048);
+ const nome=organizacao210(catalogo(s)).find(k=>k.id===c.setor)?.nome||c.setor;
+ s.historico.push({em:ctx.agora,autor:ctx.nome,por:ctx.id,terminal:'',acao:c.tipo,
+  alvo:'Ordem da fila · '+nome+' · '+ids.length+' cartões',setorId:c.setor,osId:'',versao:s.versao});
+}
+function apresentarFila219(s,vista,ampla){
+ if(ampla)vista.ordemFilas219=true;
+ if(!s.ordens219?.length)return;
+ const abertas=abertas219(s),visiveis=new Map(vista.tarefas.map(t=>[t.id,t]));
+ for(const f of s.ordens219){
+  const ids=new Set((abertas.get(f.setor)||[]).map(t=>t.id));
+  // Renumerar a seleção do posto, sem expor sequer lacunas de outros operadores.
+  let posicao=0;
+  for(const id of f.ids){
+   if(ids.has(id)&&visiveis.has(id))visiveis.get(id).posicao219=++posicao;
+  }
+ }
+}
 export function aplicar(antes,c,ctx){
  exigir(c&&typeof c.tipo==='string'&&typeof c.evento==='string'&&/^[\w:-]{8,90}$/.test(c.evento),'Comando sem identificador.');
  if(antes.eventos.some(e=>e.id===c.evento&&e.por===ctx.id))return antes;
@@ -807,6 +860,7 @@ export function aplicar(antes,c,ctx){
  const s=structuredClone(antes);
  if(ctx.design)exigir(s.piloto&&!ctx.posto&&!ctx.aprova&&!ctx.gestao&&!ctx.pcp&&
   ['jpg.enviar','jpg.revisar','jpg.destinos','jpg.ordenar'].includes(c.tipo),'Acesso restrito aos JPGs do Design.',403);
+ if(c.tipo==='quadro.ordenar'){ordenarFila219(s,c,ctx);return s}
  if(c.tipo==='acesso.design215'){
   const log=concederDesign215(s,c,ctx);
   s.versao++;s.eventos.push({id:c.evento,por:ctx.id});s.eventos=s.eventos.slice(-2048);

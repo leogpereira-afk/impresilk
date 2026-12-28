@@ -288,7 +288,8 @@ export async function atenderFluxo(b,dep){
  // Estrutura, apresentação e acompanhamento não persistem recálculos da leitura.
  const acessoDesign=b.op==='executar'&&b.cmd?.tipo==='acesso.design215';
  const acompanhamento=b.op==='executar'&&String(b.cmd?.tipo).startsWith('controle214.');
- const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign)?structuredClone(s):null;
+ const ordenar=b.op==='executar'&&b.cmd?.tipo==='quadro.ordenar';
+ const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign||ordenar)?structuredClone(s):null;
  if(dep.piloto){
   exigir(empresa==='impresilk'&&(!row||s.piloto===true),'Verifique a configuração do piloto.',409);
   s.piloto=true;
@@ -358,8 +359,9 @@ export async function atenderFluxo(b,dep){
  }
  const novo=aplicar(s,cmd,ctx);
  if(arquivo&&novo.pranchas.some(p=>p.blobId===cmd.blobId))linha(await bucket.upload(empresa+'/'+cmd.blobId,arquivo,{contentType:'image/jpeg',upsert:false}));
- const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign?{}:{estrutura:novo.estrutura}),versao:novo.versao,
+ const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign||ordenar?{}:{estrutura:novo.estrutura}),versao:novo.versao,
   eventos:novo.eventos,historico:novo.historico}:{...novo};for(const k of camposExternos)delete persistido[k];
+ if(ordenar)persistido.ordens219=novo.ordens219;
  if(acessoDesign)persistido.design215=novo.design215;
  if(acompanhamento)persistido.controles214=novo.controles214;
  if(cmd.tipo==='quadro.apresentacao'){

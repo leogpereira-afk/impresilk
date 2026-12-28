@@ -1,18 +1,18 @@
 // sw.js — Service worker: deixa o app abrir offline (casca/shell em cache).
 // Os DADOS continuam sincronizando pela fila do store.js; aqui só cuidamos
 // dos arquivos estáticos para o app carregar sem internet.
-const CACHE = 'impresilk-shell-v217';
+const CACHE = 'impresilk-shell-v219';
 // ?v= nos arquivos do shell: a CDN do GitHub Pages (Fastly) segurou um casa.js
 // velho por mais de uma hora depois do deploy (14/09/2026) enquanto servia os
 // outros novos. Com a versão na URL, cada publicação é um endereço novo para a
 // CDN. Regra de deploy: CACHE aqui, APP_VERSAO no config.js e o ?v= no
 // index.html/equipe.html sobem JUNTOS.
 const SHELL = [
-  'fluxo-pcp.css?v=v217', 'fluxo-pranchas.js?v=v217', 'fluxo-visitas.js?v=v217', 'fluxo-pcp.js?v=v217',
-  'silk-design.css?v=v217', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v217', 'rotas.js?v=v217', 'rotas-ui.js?v=v217', 'rotas-sync.js?v=v217', 'rotas-equipe.js?v=v217', 'rotas-equipe.css?v=v217',
-  './', 'index.html', 'equipe.html', 'ranking.html', 'posto.html', 'ranking.js?v=v217', 'ranking.css?v=v217', 'performance-dashboards.js?v=v217', 'performance-dashboards.css?v=v217', 'styles.css?v=v217', 'performance-layout.css?v=v217',
-  'config.js?v=v217', 'logo.js?v=v217', 'frases.js?v=v217', 'privacidade-valores.js?v=v217', 'store.js?v=v217', 'entrada-google.js?v=v217', 'auth.js?v=v217', 'operacao.js?v=v217', 'operacao-revisao.js?v=v217', 'divisao.js?v=v217', 'regras.js?v=v217', 'entrega-item.js?v=v217', 'conferencia-entrega.js?v=v217', 'conferencia-entrega-ui.js?v=v217', 'controle-entrega-ui.js?v=v217', 'diagnostico-itens.js?v=v217', 'alertas-sync.js?v=v217', 'relatorios-pcp.js?v=v217', 'app.js?v=v217', 'casa.js?v=v217', 'demandas.js?v=v217', 'demandas.css?v=v217', 'comissao.js?v=v217', 'comissao-ui.js?v=v217', 'performance.js?v=v217', 'perdas.js?v=v217', 'alocacao-ui.js?v=v217', 'lote.js?v=v217', 'entregas-os.js?v=v217', 'relatorios-entregas.js?v=v217', 'equipe.js?v=v217',
-  'manifest.json', 'icon.svg', 'favicon.svg',
+  'fluxo-pcp.css?v=v219', 'fluxo-pranchas.js?v=v219', 'fluxo-visitas.js?v=v219', 'fluxo-pcp.js?v=v219',
+  'silk-design.css?v=v219', 'silk-compacto.webp', 'silk-cenas.webp', 'rotas.css?v=v219', 'rotas.js?v=v219', 'rotas-ui.js?v=v219', 'rotas-sync.js?v=v219', 'rotas-equipe.js?v=v219', 'rotas-equipe.css?v=v219',
+  './', 'index.html', 'equipe.html', 'ranking.html', 'posto.html', 'ranking.js?v=v219', 'ranking.css?v=v219', 'performance-dashboards.js?v=v219', 'performance-dashboards.css?v=v219', 'styles.css?v=v219', 'performance-layout.css?v=v219',
+  'config.js?v=v219', 'logo.js?v=v219', 'frases.js?v=v219', 'privacidade-valores.js?v=v219', 'store.js?v=v219', 'entrada-google.js?v=v219', 'auth.js?v=v219', 'operacao.js?v=v219', 'operacao-revisao.js?v=v219', 'divisao.js?v=v219', 'regras.js?v=v219', 'entrega-item.js?v=v219', 'conferencia-entrega.js?v=v219', 'conferencia-entrega-ui.js?v=v219', 'controle-entrega-ui.js?v=v219', 'diagnostico-itens.js?v=v219', 'alertas-sync.js?v=v219', 'relatorios-pcp.js?v=v219', 'app.js?v=v219', 'casa.js?v=v219', 'demandas.js?v=v219', 'demandas.css?v=v219', 'comissao.js?v=v219', 'comissao-ui.js?v=v219', 'performance.js?v=v219', 'perdas.js?v=v219', 'alocacao-ui.js?v=v219', 'lote.js?v=v219', 'entregas-os.js?v=v219', 'relatorios-entregas.js?v=v219', 'equipe.js?v=v219',
+  'pwa219.js?v=v219', 'pwa219.css?v=v219', 'manifest.json', 'icon.svg', 'favicon.svg',
   // Logos das 10 equipes (29/09/2026): arquivo do site, não da configuração.
   'equipe-aguia.webp', 'equipe-leao.webp', 'equipe-pantera.webp', 'equipe-lobo.webp', 'equipe-tigre.webp', 'equipe-falcao.webp', 'equipe-carcara.webp', 'equipe-onca.webp', 'equipe-lobo-guara.webp', 'equipe-touro.webp'
 ];
@@ -75,7 +75,7 @@ self.addEventListener('install', e => {
       const versao = CACHE.split('-').pop();
       const config = 'config.js?v=' + versao;
       try {
-        for (const url of [config, './', 'index.html', 'equipe.html', 'ranking.html']) {
+        for (const url of [config, './', 'index.html', 'equipe.html', 'ranking.html', 'posto.html']) {
           const arquivo = await c.match(url);
           const texto = arquivo && await arquivo.text();
           const bate = texto && (url === config
@@ -95,9 +95,9 @@ self.addEventListener('install', e => {
 
 // Página guardada para a navegação: a própria, senão a casca da versão.
 async function paginaGuardada(req) {
-  return (await caches.match(req)) ||
-         (await caches.match('index.html')) ||
-         (await caches.match('equipe.html'));
+  return (await caches.match(req, { cacheName: CACHE, ignoreSearch: true })) ||
+         (await caches.match('index.html', { cacheName: CACHE })) ||
+         (await caches.match('equipe.html', { cacheName: CACHE }));
 }
 
 self.addEventListener('activate', e => {
@@ -115,7 +115,12 @@ self.addEventListener('fetch', e => {
 
   // Nunca cachear a API: o dado tem que ser o do momento (offline é a fila do
   // store.js que resolve). O backend é o Supabase.
-  if (url.hostname.endsWith('supabase.co')) return;
+  if (url.origin !== location.origin || req.headers?.has('authorization')) return;
+  // A mesma origem hospeda outros sistemas. Só a casca do PCP pode ser
+  // atendida pelo worker, nunca um anexo, outra aplicação ou uma API.
+  const base = self.registration?.scope;
+  const nome = base && url.pathname.slice(new URL(base).pathname.length);
+  if (base && (!url.href.startsWith(base) || !SHELL.some(item => item.split('?')[0] === (nome || './')))) return;
 
   // Network-first: online pega a versão nova e atualiza o cache;
   // offline cai no cache (e a navegação volta para o index/equipe).
@@ -127,7 +132,7 @@ self.addEventListener('fetch', e => {
        direto. A página corre contra 3 s e, se a rede demorar, abre com a
        guardada; a versão nova continua chegando pelo install do sw.js novo. */
     if (url.origin === location.origin && url.searchParams.has('v')) {
-      const guardado = await caches.match(req);
+      const guardado = await caches.match(req, { cacheName: CACHE });
       if (guardado) return guardado;
     }
     const rede = fetch(req);
@@ -152,9 +157,9 @@ self.addEventListener('fetch', e => {
          dentro do cache VELHO, que só tem os scripts da anterior. Sem internet o
          app abria MORTO: HTML de uma versão, scripts de outra, sem CSS e sem
          aviso. Navegação agora só vem do SHELL da própria versão. */
-      if (fresh && fresh.ok && url.origin === location.origin && req.mode !== 'navigate') {
+      if (fresh && fresh.ok && req.mode !== 'navigate' && nome && !nome.endsWith('.html') && SHELL.includes(nome + url.search) && !INTEGRIDADE) {
         const c = await caches.open(CACHE);
-        c.put(req, fresh.clone());
+        await c.put(req, fresh.clone()).catch(() => {});
       }
       /* CACHE APAGADO POR OUTRO SISTEMA DA MESMA ORIGEM. RH, Brief, DRE e
          Compras moram em leogpereira-afk.github.io e, ao ativar, apagam todo
@@ -169,7 +174,7 @@ self.addEventListener('fetch', e => {
       }
       return fresh;
     } catch {
-      const cached = await caches.match(req);
+      const cached = await caches.match(req, { cacheName: CACHE });
       if (cached) return cached;
       if (req.mode === 'navigate') return (await paginaGuardada(req)) || Response.error();
       /* ÚLTIMO RECURSO: o mesmo arquivo de outra versão.
@@ -183,7 +188,7 @@ self.addEventListener('fetch', e => {
          dava miss e `Response.error()` — tela branca, calada, na fábrica.
          Servir o arquivo da versão anterior deixa o app ABRIR; a tarja de
          versão nova avisa para recarregar assim que houver internet. */
-      const deOutraVersao = await caches.match(req, { ignoreSearch: true });
+      const deOutraVersao = await caches.match(req, { cacheName: CACHE, ignoreSearch: true });
       if (deOutraVersao) return deOutraVersao;
       return Response.error();
     }

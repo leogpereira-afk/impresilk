@@ -22,3 +22,10 @@
   body:has(#ranking-conteudo:not([hidden])) #ranking-nav {gap:0}
   #ranking-nav button {flex:1;flex-direction:column;gap:4px;min-width:0;padding-inline:1px;min-height:50px;font-size:clamp(10px,2.8vw,12px)}
 }
+
+@media screen and (pointer:coarse),screen and (max-width:1024px){
+ .ranking-filtros .botao,.botao,.ranking-filtros input,.ranking-busca input,.ranking-explicacao summary{min-height:44px}
+ .ranking-filtros input,.ranking-busca input{font-size:16px}
+ .ranking-filtros .botao{min-width:44px}
+ .ranking-explicacao summary{padding-block:11px}
+}
