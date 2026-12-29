@@ -113,12 +113,21 @@ async function decodificar(b) {
   if(img.width>12000||img.height>12000||img.width*img.height>24000000){img.close();throw new Error('A imagem ultrapassa 24 megapixels ou 12 mil pixels por lado.')}
   return img
 }
+// Antes de mostrar o selo, conferir o início e o fim do JPEG e decodificar a imagem.
+async function jpgCompleto220(b){
+  const erro=()=>new Error('JPG incompleto ou inválido. Atualize o cartão e tente de novo.')
+  if(!(b instanceof Blob)||b.size<64||b.size>4194304)throw erro()
+  const [ini,fim]=await Promise.all([b.slice(0,3).arrayBuffer(),b.slice(-2).arrayBuffer()])
+  const a=new Uint8Array(ini),z=new Uint8Array(fim)
+  if(a[0]!==255||a[1]!==216||a[2]!==255||z[0]!==255||z[1]!==217)throw erro()
+  return b
+}
 async function carimbado(ui,prancha,tarefaId) {
   if(referencia(prancha.grupo))throw new Error('Referências de planejamento não recebem selo.')
   if(!podeExportar(ui.ctx))throw new Error('Exportação restrita à gestão e ao PCP.')
   const sid=idSessao(ui),id=alvo(prancha,tarefaId)
   const p=await conferir(ui,prancha,id)
-  const im=await decodificar(await ui.imagem(p.id))
+  const im=await decodificar(await jpgCompleto220(await ui.imagem(p.id)))
   try {
     const marca=selo(ui,p,id)
     const escala=Math.min(1,Math.sqrt(11900000/(im.width*im.height)),7600/im.width,7600/im.height)
@@ -141,10 +150,18 @@ function rodape(ui,p,id) {
   if(!a||!p.aprovadas.includes(id)){ret.append(badge(visao(p,id)));return ret}
   const info=small((!ativo?.ui.s.piloto&&W.OficinaExemplo)?'Conferência local, válida só nesta simulação.':'Toque na referência para confirmar a vigência no servidor.')
   const link=botao(a.referencia,async()=>{
+    const origem=janela
     info.textContent='Conferindo autorização…'
     try {const atual=await conferir(ui,p,id)
+      if(!info.isConnected)return
       info.textContent=((!ativo?.ui.s.piloto&&W.OficinaExemplo)?'Vigente nesta simulação · ':'Vigente no servidor · ')+atual.nome+' · '+rev(atual)+' · '+a.nome+' · '+a.funcao+' · '+duracao(a.em)
-    } catch(e){info.textContent='Sem confirmação. '+msg(e);fechar();avisar(ui,info.textContent)}
+    } catch(e){
+      if(!info.isConnected)return
+      info.textContent='Sem confirmação. '+msg(e)
+      if(origem!==janela)return
+      if(origem?.el.contains(info))fechar()
+      avisar(ui,info.textContent)
+    }
   })
   link.className='jp-ref'
   ret.append(selo(ui,p,id),link,info)
@@ -173,26 +190,53 @@ function abrir(ui,p,tarefaId) {
   function ampliar(k){zoom=Math.max(1,Math.min(5,k));if(img){img.style.width=zoom*100+'%';img.style.height=zoom*100+'%'}}
   async function mudar(n){
     const vez=++j.vez
-    if(j.url)URL.revokeObjectURL(j.url)
+    if(j.url){URL.revokeObjectURL(j.url);j.url=null}
+    const vigente=()=>j===janela&&vez===j.vez&&ui.ctx&&ui.s&&j.sid===idSessao(ui)
     i=(n+pags.length)%pags.length
     const x=pags[i],id=alvo(x,tarefaId)
     titulo.textContent=(i+1)+' / '+pags.length+' · '+x.nome+' · '+rev(x)
     imagem.replaceChildren(small('Carregando JPG…'));fim.replaceChildren()
     try{
-      const atual=!referencia(x.grupo)&&x.selos?.[id]?await conferir(ui,x,id):x
-      const b=await ui.imagem(x.id)
-      if(j!==janela||vez!==j.vez||j.sid!==idSessao(ui))return
-      j.url=URL.createObjectURL(b);img=props('img',{alt:atual.nome,src:j.url})
+      const carimbo=!referencia(x.grupo)&&(x.selos?.[id]||x.aprovadas?.includes(id))
+      if(carimbo)await conferir(ui,x,id)
+      if(!vigente())return
+      const b=await jpgCompleto220(await ui.imagem(x.id))
+      if(!vigente())return
+      j.url=URL.createObjectURL(b)
+      const previa=props('img',{alt:x.nome,src:j.url})
+      try{await previa.decode()}catch{throw new Error('Não foi possível abrir o JPG. Verifique o arquivo e tente novamente.')}
+      if(!vigente())return
+      const w=previa.naturalWidth,h=previa.naturalHeight
+      if(!w||!h||w>12000||h>12000||w*h>24000000)throw new Error('Confira as dimensões do JPG antes de usar.')
+      const atual=carimbo?await conferir(ui,x,id):x
+      if(!vigente())return
+      img=previa
       imagem.replaceChildren(img);ampliar(1);imagem.scrollTo(0,0)
       fim.replaceChildren(rodape(ui,atual,id))
       if(!referencia(atual.grupo)&&podeExportar(ui.ctx)&&atual.aprovadas.includes(id))fim.append(botao('Salvar JPG com selo',async()=>{
-        const arquivo=await carimbado(ui,atual,id)
-        if(j!==janela||vez!==j.vez)return
+        let arquivo
+        try{arquivo=await carimbado(ui,atual,id)}
+        catch(e){
+          if(j===janela&&vez===j.vez){
+            fechar()
+            avisar(ui,'Não foi possível confirmar o JPG. '+msg(e))
+          }
+          return
+        }
+        if(!vigente())return
         const href=URL.createObjectURL(arquivo)
         props('a',{href,download:arquivo.name}).click()
         setTimeout(()=>URL.revokeObjectURL(href),2000)
       }))
-    }catch(e){if(j===janela&&vez===j.vez)imagem.replaceChildren(node('p','jp-err',msg(e)))}
+    }catch(e){
+      if(j===janela&&vez===j.vez){
+        if(j.url){URL.revokeObjectURL(j.url);j.url=null}
+        fim.replaceChildren()
+        imagem.replaceChildren(node('p','jp-err',msg(e)))
+      }
+    }finally{
+      if(j===janela&&vez===j.vez&&!vigente())fechar()
+    }
   }
   el.append(titulo,row(botao('Anterior',()=>mudar(i-1)),botao('Próxima',()=>mudar(i+1)),botao('− Zoom',()=>ampliar(zoom-.5)),botao('+ Zoom',()=>ampliar(zoom+.5)),botao('Ajustar',()=>ampliar(1)),botao('Voltar ao cartão',fechar,true)),imagem,fim)
   el.onkeydown=e=>{if(e.key==='ArrowRight')mudar(i+1);if(e.key==='ArrowLeft')mudar(i-1)}

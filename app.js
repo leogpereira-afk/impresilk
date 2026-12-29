@@ -1108,6 +1108,7 @@ function aplicarPermissoes() {
     $$('.tab').forEach(x => x.classList.toggle('active', x.dataset.tab === dest));
     $$('.tab-panel').forEach(x => x.classList.toggle('active', x.dataset.panel === dest));
   }
+  if(typeof CustomEvent==='function')document.dispatchEvent?.(new CustomEvent('pcp:permissoes220'));
 }
 
 function podeEditar() {

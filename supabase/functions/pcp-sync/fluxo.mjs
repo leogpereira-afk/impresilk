@@ -72,36 +72,65 @@ export function tempos(t,agora,janelas=null){
 }
 // Uma nova prancha pode afetar peças já concluídas. Não propagar para
 // o conjunto até revisar o componente, mesmo com operações intermediárias.
-function revisaoAnterior(s,t){
- if(!t.componente&&!s.os.find(o=>o.id===t.osId)?.caminhos?.some(c=>c.itemId===t.itemId&&c.paralelo))
-  return t.dependencias.some(id=>obter(s.tarefas,id).revisar);
- const pilha=[...t.dependencias],vistos=new Set();
- while(pilha.length){
-  const id=pilha.pop();
-  if(vistos.has(id))continue;
-  vistos.add(id);
-  const p=obter(s.tarefas,id);
-  if(p.revisar)return true;
-  pilha.push(...p.dependencias);
+// Uma revisão atravessa inclusive cartões intermediários já concluídos.
+// Índice transitivo local a cada leitura ou recálculo, sem estado persistente.
+function revisoesPendentes220(s){
+ const seguintes=new Map(),fila=s.tarefas.filter(t=>t.revisar).map(t=>t.id),retidas=new Set();
+ if(!fila.length)return retidas;
+ for(const t of s.tarefas)for(const id of t.dependencias){
+  if(!seguintes.has(id))seguintes.set(id,[]);
+  seguintes.get(id).push(t.id);
  }
- return false;
+ for(let i=0;i<fila.length;i++)for(const id of seguintes.get(fila[i])||[]){
+  if(retidas.has(id))continue;
+  retidas.add(id);fila.push(id);
+ }
+ return retidas;
+}
+// Uma correção só vale para os arquivos e os selos usados pelo operador.
+// Reabre a passagem, sem duplicar item ou perder o registro anterior.
+function destinosCorrecao220(s,t){
+ return JSON.stringify(s.pranchas.filter(p=>p.ativa&&p.osId===t.osId&&p.itemId===t.itemId&&p.tarefas.includes(t.id))
+  .map(p=>JSON.stringify([p.id,p.revisao,p.selos?.[t.id]?.referencia])).sort());
+}
+function correcaoValida220(s,t){
+ if(!t.grupo)return true;
+ if(!liberada(s,t))return false;
+ if(!s.piloto)return true;
+ const assinatura=t.conclusao215?.jpgs;
+ const atuais=s.pranchas.filter(p=>p.ativa&&p.osId===t.osId&&p.itemId===t.itemId&&p.tarefas.includes(t.id));
+ return Array.isArray(assinatura)&&assinatura.length===atuais.length&&atuais.every(p=>assinatura.some(a=>
+  a.id===p.id&&a.revisao===p.revisao&&a.referencia===p.selos?.[t.id]?.referencia));
+}
+// Somente ao alterar o JPG aprovado desse cartão, nunca ao consultar,
+// recalcular um prazo ou gravar um pedido vizinho.
+function reverCorrecao220(s,t,agora){
+ if(!s.piloto||!t.pendente||!t.corrigido||!t.grupo||final(t))return;
+ const ultima=t.passagens.at(-1);
+ if(ultima){
+  ultima.saida=agora;
+  for(const b of ultima.bloqueios)if(!b.ate)b.ate=agora;
+  ultima.revisaoJpg220={em:agora,correcao:t.corrigido};
+ }
+ t.corrigido=null;delete t.conclusao215;
+ if(t.bloqueio==='Reinspeção independente')t.bloqueio='';
 }
 const nomeEtapa213=t=>t.componente?t.componente+' / '+t.nome:t.nome;
 // O motor usa apenas o primeiro bloqueio, como antes. A gestão percorre a
 // mesma sequência para explicar as pendências simultâneas sem mover a fila.
-export function motivo(s,t,agora=Date.now()){
- return impedimentos213(s,t,agora).next().value||'';
+export function motivo(s,t,agora=Date.now(),retidas=revisoesPendentes220(s)){
+ return impedimentos213(s,t,agora,false,retidas).next().value||'';
 }
-function* impedimentos213(s,t,agora,detalhar=false){
- const os=obter(s.os,t.osId);
+function* impedimentos213(s,t,agora,detalhar,retidas,indice){
+ const os=indice?indice.os(t.osId):obter(s.os,t.osId);
  if(os.bloqueada){yield 'Origem ou identidade em revisão';return}
  if(!os.liberada)yield 'PCP deve liberar o roteiro';
- const faltam=t.dependencias.map(id=>obter(s.tarefas,id)).filter(d=>d.estado!=='concluida');
+ const faltam=t.dependencias.map(id=>indice?indice.tarefa(id):obter(s.tarefas,id)).filter(d=>d.estado!=='concluida');
  if(faltam.length){
   if(detalhar)for(const d of faltam)yield 'Aguarda '+nomeEtapa213(d);
   else yield 'Aguarda '+faltam.map(nomeEtapa213).join(', ');
  }
- if(revisaoAnterior(s,t))yield 'Aguarda revisão de uma etapa anterior';
+ if(retidas.has(t.id))yield 'Aguarda revisão de uma etapa anterior';
  if(t.saida){
   yield t.saida==='entrega'?'Saída planejada. Sem confirmação de entrega.':t.saida==='retirada'?'Aguardando retirada. Sem confirmação de entrega.':'Encaminhado à programação. Sem confirmação de instalação.';
   return;
@@ -110,7 +139,7 @@ function* impedimentos213(s,t,agora,detalhar=false){
  if(t.revisar)yield 'PCP deve decidir sobre a peça anterior';
  if(t.bloqueio)yield t.bloqueio;
  if(t.pessoaId&&!s.pessoas.some(p=>p.id===t.pessoaId&&p.ativo))yield 'Verificar vínculo no RH';
- if(t.grupo&&!liberada(s,t))yield 'Aguarda JPG aprovado para este posto';
+ if(t.grupo&&!(indice?indice.aprovada(t):liberada(s,t)))yield 'Aguarda JPG aprovado para este posto';
  for(const id of t.materiais||[t.materialId].filter(Boolean)){
   const m=obter(s.materiais,id);
   if(m.reservado<m.demanda)yield 'Falta material de '+m.nome;
@@ -128,7 +157,7 @@ function* impedimentos213(s,t,agora,detalhar=false){
 }
 // Só na resposta ampla. Cada par posto/pessoa é avaliado no máximo uma vez
 // por leitura, com as permissões reais do posto e sem divulgar identidades.
-function leitura213(s,agora){
+function leitura213(s,agora,retidas,indice){
  const seguintes=new Map(),perfis=new Map();
  for(const t of s.tarefas){
   if(final(t))continue;
@@ -141,7 +170,7 @@ function leitura213(s,agora){
   if(!t.pessoaId&&!t.equipeId)return t.conferencia?'Vincular responsável pela conferência':'Vincular responsável pela execução';
   const equipe=t.equipeId&&s.equipes.find(e=>e.id===t.equipeId);
   const ids=t.pessoaId?[t.pessoaId]:equipe?.pessoas||[];
-  const disponiveis=ids.filter(id=>!t.conferencia||!t.dependencias.some(k=>obter(s.tarefas,k).por===id));
+  const disponiveis=ids.filter(id=>!t.conferencia||!t.dependencias.some(k=>indice.tarefa(k).por===id));
   if(ids.length&&!disponiveis.length)return 'A conferência requer outra pessoa';
   const postos=s.terminais.filter(p=>!p.revogado&&vigente(p,agora)&&p.setores.includes(t.setorId));
   if(!postos.length)return 'Habilitar um posto para este setor';
@@ -165,13 +194,13 @@ function leitura213(s,agora){
   if(t.estado==='cancelada')return {estado:'revisao',faltas:['Etapa cancelada'],proximas:[]};
   if(t.revisar){
    const faltas=['PCP deve decidir sobre a peça anterior'];
-   if(t.grupo&&!liberada(s,t))faltas.push('Aguarda JPG aprovado para este posto');
+   if(t.grupo&&!(indice?indice.aprovada(t):liberada(s,t)))faltas.push('Aguarda JPG aprovado para este posto');
    return {estado:'revisao',faltas,proximas};
   }
   if(final(t))return {estado:'concluida',faltas:[],proximas};
-  const faltas=[...impedimentos213(s,t,agora,true)];
-  const os=obter(s.os,t.osId);
-  const revisao=!!(os.bloqueada||t.retrabalho||t.corrigido||revisaoAnterior(s,t));
+  const faltas=[...impedimentos213(s,t,agora,true,retidas,indice)];
+  const os=indice?indice.os(t.osId):obter(s.os,t.osId);
+  const revisao=!!(os.bloqueada||t.retrabalho||t.corrigido||retidas.has(t.id));
   if(!os.bloqueada&&(t.maquinaId||t.maquinaPlanejadaId)){
    const cfg=bloqueioCfg(s,t,t.maquinaPlanejadaId||t.maquinaId,true);
    if(cfg)faltas.push(cfg);
@@ -184,14 +213,15 @@ function leitura213(s,agora){
  };
 }
 export function recalcular(s,agora){
+ const retidas=revisoesPendentes220(s);
  for(const t of s.tarefas){
   if(final(t))continue;
-  const prev=(t.grupo!=='Instalação'||s.visitas.some(v=>v.liberada&&!v.retorno&&v.id===t.visitaId&&v.tarefas.includes(t.id)))&&obter(s.os,t.osId).liberada&&t.dependencias.every(k=>obter(s.tarefas,k).estado==='concluida')&&(!t.componente||!revisaoAnterior(s,t));
+  const prev=(t.grupo!=='Instalação'||s.visitas.some(v=>v.liberada&&!v.retorno&&v.id===t.visitaId&&v.tarefas.includes(t.id)))&&obter(s.os,t.osId).liberada&&t.dependencias.every(k=>obter(s.tarefas,k).estado==='concluida')&&(!t.componente||!retidas.has(t.id));
   const abrir=!t.passagens.length||t.passagens.at(-1).saida!=null;
   if(abrir&&!prev){t.estado='prevista';continue}
   if(abrir)t.passagens.push({entrada:agora,bloqueios:[],setorId:t.setorId});
   const p=t.passagens.at(-1);
-  const bloqueio=motivo(s,t,agora);
+  const bloqueio=motivo(s,t,agora,retidas);
   const antigo=p.bloqueios.find(b=>b.ate==null);
   if(antigo&&antigo.motivo!==bloqueio)antigo.ate=agora;
   if(bloqueio&&antigo?.motivo!==bloqueio)p.bloqueios.push({de:agora,motivo:bloqueio});
@@ -203,6 +233,24 @@ function tarefaVisivel(t,agora){
  const tempo=tempos(t,agora);
  return {refazer:t.refazer,...(t.pintura?{pintura:t.pintura}:{}),...(t.tipoLetra?{tipoLetra:t.tipoLetra}:{}),...(componente?{componente}:{}),id,nome,itemId,osId,setorId,lote,qtd,estado,grupo,maquinaId,prioridade,prazo,conferencia,instrucao,tempo};
 }
+// Índices exclusivos desta projeção. Não autorizam acesso nem sobrevivem a uma leitura.
+function indiceVisao220(s){
+ const primeiro=lista=>{
+  const mapa=new Map();
+  for(const v of lista)if(typeof v?.id==='string'&&!mapa.has(v.id))mapa.set(v.id,v);
+  return id=>mapa.get(id)??obter(lista,id);
+ };
+ const destinos=new Set(),avaliadas=new Map();
+ const indexavel=Array.isArray(s.pranchas)&&s.pranchas.every(p=>p&&(!p.ativa||Array.isArray(p.tarefas)));
+ if(indexavel)for(const p of s.pranchas)if(p.ativa)for(const id of p.tarefas)destinos.add(id);
+ const temArquivo=t=>indexavel?destinos.has(t.id):s.pranchas.some(p=>p.ativa&&p.tarefas.includes(t.id));
+ return {tarefa:primeiro(s.tarefas),os:primeiro(s.os),temArquivo,aprovada(t){
+  // A ausência de JPG só pode negar liberação. Para aprovar, manter todas as validações.
+  if(!avaliadas.has(t))avaliadas.set(t,(!t.grupo||!indexavel||temArquivo(t))&&liberada(s,t));
+  return avaliadas.get(t);
+ }};
+}
+
 export function visao(s,ctx){
  const ampla=(ctx.pcp||ctx.gestao)&&!ctx.posto;
  const pranchas=visiveis(s,ctx);
@@ -221,10 +269,15 @@ export function visao(s,ctx){
    if(t.conferencia)conferencias.add(id);
   }
  }
- const projetar213=ampla?leitura213(s,ctx.agora):null;
+ const retidas=ampla?revisoesPendentes220(s):null;
+ const indice=ampla?indiceVisao220(s):null;
+ const projetar213=ampla?leitura213(s,ctx.agora,retidas,indice):null;
+ const motivoVista=t=>impedimentos213(s,t,ctx.agora,false,retidas,indice).next().value||'';
+ const arte=t=>ampla?indice.aprovada(t):liberada(s,t);
+ const existe=t=>ampla?indice.temArquivo(t):s.pranchas.some(p=>p.ativa&&p.tarefas.includes(t.id));
  const vista={piloto:!!s.piloto,versao:s.versao,empresa:s.empresa,setores:s.setores.filter(k=>ampla||ctx.escopo.includes(k.id)),pranchas,
   os:ordens.map(o=>ampla?o:{id:o.id,numero:o.numero,itens:o.itens.filter(i=>tarefas.some(t=>t.osId===o.id&&t.itemId===i.id)).map(({id,nome,qtd})=>({id,nome,qtd}))}),
-  tarefas:tarefas.map(t=>({...ampla?t:tarefaVisivel(t,ctx.agora),tempo:tempos(t,ctx.agora,ampla?s.janelas||null:null),estadoPrancha:!t.grupo?'Não se aplica':liberada(s,t)?'Aprovado':s.pranchas.some(p=>p.ativa&&p.tarefas.includes(t.id))?'Aguardando aprovação':'Falta prancha',motivo:final(t)?'':ampla?motivo(s,t,ctx.agora):(t.estado==='espera'?'Aguardando liberação pelo PCP':''),destino:mapa.get(t.id)||[],...(ampla?{liberacao213:projetar213(t)}:{}),...(ctx.posto&&conferencias.has(t.id)&&mapa.get(t.id).length===1?{proximaConferencia:true}:{})})),
+  tarefas:tarefas.map(t=>({...ampla?t:tarefaVisivel(t,ctx.agora),tempo:tempos(t,ctx.agora,ampla?s.janelas||null:null),estadoPrancha:!t.grupo?'Não se aplica':arte(t)?'Aprovado':existe(t)?'Aguardando aprovação':'Falta prancha',motivo:final(t)?'':ampla?motivoVista(t):(t.estado==='espera'?'Aguardando liberação pelo PCP':''),destino:mapa.get(t.id)||[],...(ampla?{liberacao213:projetar213(t)}:{}),...(ctx.posto&&conferencias.has(t.id)&&mapa.get(t.id).length===1?{proximaConferencia:true}:{})})),
   maquinas:s.maquinas.filter(m=>ampla||tarefas.some(t=>t.maquinaId===m.id)).map(m=>ampla?m:{id:m.id,nome:m.nome})};
  if(ctx.posto){
   vista.programacao=s.visitas.filter(v=>!v.retorno&&!v.cancelada&&v.pessoas.includes(ctx.id)&&v.tarefas.some(id=>ctx.tarefas.includes(id))).map(v=>({
@@ -783,7 +836,9 @@ function operacao(s,c,ctx,distribuicao=false){
   t.refazer=t.retrabalho.qtd;t.pendente=true;t.retrabalho=null;t.bloqueio='';
   t.passagens.push({entrada:ctx.agora,bloqueios:[]});break;
  }
- case 'reconferir':exigir(!o.bloqueada,'Origem ou identidade em revisão.',409);exigir(t.pendente&&t.corrigido&&ctx.id!==t.corrigido.por,'É necessária outra pessoa para reconferir a correção.');t.pendente=false;t.por=t.corrigido.por;t.reinspecao={por:ctx.id,em:ctx.agora};t.reinspecao215=assinatura215(s,ctx);t.corrigido=null;t.bloqueio='';t.refazer=0;
+ case 'reconferir':
+  exigir(!revisoesPendentes220(s).has(t.id)&&correcaoValida220(s,t),'Confira os JPGs e as etapas em revisão antes da reinspeção.',409);
+  exigir(!o.bloqueada,'Origem ou identidade em revisão.',409);exigir(t.pendente&&t.corrigido&&ctx.id!==t.corrigido.por,'É necessária outra pessoa para reconferir a correção.');t.pendente=false;t.por=t.corrigido.por;t.reinspecao={por:ctx.id,em:ctx.agora};t.reinspecao215=assinatura215(s,ctx);t.corrigido=null;t.bloqueio='';t.refazer=0;
   t.estado='concluida';t.fim=ctx.agora;t.passagens.at(-1).saida=ctx.agora;
   for(const b of t.passagens.at(-1).bloqueios)if(!b.ate)b.ate=ctx.agora;
   break;
@@ -927,9 +982,18 @@ export function aplicar(antes,c,ctx){
  let trocaFila;
  if(c.tipo.startsWith('jpg.')){
   exigir(!ctx.posto,'Acesso restrito.',403);
-  const ok=s.tarefas.filter(t=>t.grupo&&liberada(s,t));
+  // Uma correção anterior pode ter ficado aguardando a aprovação do JPG novo.
+  // Reavaliar apenas quando a assinatura dela mudou ou a liberação foi perdida.
+  const antes=s.tarefas.filter(t=>t.grupo&&(t.estado==='concluida'||t.corrigido&&t.pendente))
+   .map(t=>({t,ok:liberada(s,t),assinatura:destinosCorrecao220(s,t)}));
   alterarPranchas(s,c,ctx);
-  for(const t of ok)if(t.estado==='concluida'&&!liberada(s,t)&&!obter(s.os,t.osId).encerrada&&!s.visitas.some(v=>v.id===t.visitaId&&v.aceite))t.revisar=true;
+  for(const {t,ok,assinatura} of antes){
+   if(obter(s.os,t.osId).encerrada||s.visitas.some(v=>v.id===t.visitaId&&v.aceite))continue;
+   if(!ok&&t.estado==='concluida')continue;
+   if(assinatura===destinosCorrecao220(s,t)&&(!ok||liberada(s,t)))continue;
+   if(t.estado==='concluida')t.revisar=true;
+   else reverCorrecao220(s,t,ctx.agora);
+  }
  }else if(c.tipo.startsWith('visita.')){
   exigir(!ctx.posto&&(ctx.pcp||ctx.gestao),'Acesso restrito.',403);
   if(c.tipo==='visita.programar')exigir(ctx.pcp,'Só o PCP programa a visita.',403);
