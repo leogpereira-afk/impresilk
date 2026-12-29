@@ -302,3 +302,7 @@ aplicativo do painel aos dois formatos, mantendo conteúdos, ações e permissõ
 
 Fonte no pedido do dono em conversa de 28/12/2026. Registro por Codex.
 Aplicação em casa.js, index.html, styles.css, fluxo-pcp, equipe e ranking.
+
+## D-047 · 29/12/2026 · Desbloqueio individual para planejamento
+
+O dono autorizou no chat do PCP “deixar os cards das os bloqueadas clicaveis com a opção de destravar, corrigir os agrupamentos e a sincronização, testar e subir a v221 completa sem alterar as os reais”. Codex registra a ampliação da D-041. Consulta individual, comparação dos itens principais, conferência da origem e decisão explícita do PCP com histórico. O desbloqueio não comprova execução nem entrega. Aplicação no Quadro, na Central e em pcp-sync. Ver docs/planos/2026-12-29-desbloqueio-v221.md.

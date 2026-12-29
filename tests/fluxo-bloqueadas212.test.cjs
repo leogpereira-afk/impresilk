@@ -93,7 +93,8 @@ test('A lista combina busca, motivo, ordenação e paginação sem comandos de g
  A.match(c['[aria-live]'].textContent,/11 a 12/);
  const fil=c['[data-motivo212]'],ord=c['[data-ordenar211]'];
  fil.value='rev';fil.onchange();A.match(ver(),/O.S. 12/);A.match(ver(),/Conferir &lt;dados&gt;/);
- A.doesNotMatch(ver(),/Privado|82|<dados>|button|data-fx/);
+ A.match(ver(),/data-fx="bloqueio221" data-key="12"/);
+ A.doesNotMatch(ver(),/Privado|82|<dados>|data-form|data-fx="(?!bloqueio221")/);
  c.input.value='revisao 12';c.input.oninput();A.match(ver(),/O.S. 12/);
  fil.value='item';fil.onchange();A.match(ver(),/Nenhuma O.S./);
  c.input.value='';c.input.oninput();ord.value='numero-desc';ord.onchange();

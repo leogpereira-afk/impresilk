@@ -900,7 +900,7 @@ function produto208(o,i,curto=false){
  const saida=o.caminhos?.find(a=>a.itemId===i.id)?.saida;
  const rotulo=({instalacao:'Instalação planejada',retirada:'Retirada planejada',entrega:'Entrega sem instalação',pronto:'Pronto no setor'})[saida]||d.destino;
  return '<div class="fx-produto208"><b>'+h(i.qtd)+' un. · '+h(produto)+'</b>'+
- (x.modelo?'<span>'+h(x.modelo)+'</span>':'')+
+ (x.modelo?'<span>'+h(x.modelo)+'</span>':'')+componentes221(x.componentes221)+
  (i.vinculo209&&curto?(i.vinculo209.id?tag('Roteiro · '+i.vinculo209.id,'mint'):tag('A definir pelo PCP','gold')):'')+
  (x.servico?'<span>'+h(x.servico)+'</span>':'')+
  (!curto&&x.produto&&x.produto!==i.nome?'<span>Descrição da ficha · '+h(i.nome)+'</span>':'')+
@@ -1439,7 +1439,157 @@ function filtroMotivos212(lista){
 }
 function linhaBloqueada212({numero,prazo,motivo,proximo}){
  return '<article class="pt212-item"><div><b>O.S. '+h(numero)+'</b><small>'+(prazo?'Prazo '+h(dataCurta(prazo)):'Prazo indisponível')+'</small></div>'+
-  '<div><small>Motivo</small><b>'+h(motivo)+'</b></div><div><small>Próximo passo</small>'+h(proximo)+'</div></article>';
+  '<div><small>Motivo</small><b>'+h(motivo)+'</b></div><div><small>Próximo passo</small>'+h(proximo)+'</div>'+
+  '<button type="button" class="fx-btn fx-soft" aria-haspopup="dialog" aria-label="Ver bloqueio da O.S. '+h(numero)+'" data-fx="bloqueio221" data-key="'+h(numero)+'">Ver bloqueio <span aria-hidden="true">›</span></button></article>';
+}
+function produto221(i){
+ return (i?.qtd==null?'Quantidade a conferir':i.qtd+' un.')+' · '+(i?.nome||'Item a conferir');
+}
+function componentes221(lista){
+ if(!Array.isArray(lista)||!lista.length)return '';
+ return '<details class="b221-kit" data-manter211="conjunto"><summary>Componentes do conjunto · '+lista.length+'</summary>'+
+  '<ul>'+lista.map(i=>'<li>'+h(produto221(i))+'</li>').join('')+'</ul></details>';
+}
+function comparar221(titulo,itens){
+ return '<section><h3>'+h(titulo)+' '+tag(itens.length)+'</h3>'+
+  (itens.length?'<ol>'+itens.map(i=>'<li>'+h(produto221(i))+(i.agrupado?' '+tag('Agrupado','blue'):'')+componentes221(i.componentes)+'</li>').join('')+'</ol>':
+  '<p>Sem itens nesta consulta.</p>')+'</section>';
+}
+function associacoes221(r,valores){
+ const usados=new Set();
+ return r.pares.map(({linha,opcoes},i)=>{
+  const mubi=Number(valores[i]);
+  if(!opcoes.includes(mubi)||!r.mubi[mubi-1])throw Error('Escolha o item do Mubi para cada linha indicada.');
+  if(usados.has(mubi))throw Error('O mesmo item do Mubi foi escolhido duas vezes. Confira os vínculos.');
+  usados.add(mubi);
+  return {linha,mubi};
+ });
+}
+function autoria221(a){
+ return 'Quem · '+h(a.autor||'PCP')+(a.por?' · ID do RH '+h(a.por):'');
+}
+function detalhe221(r,ctx){
+ const externa=r.podeSincronizar===false;
+ const pronto=r.consultado===true&&r.podeDestravar===true&&typeof r.assinatura==='string'&&!!r.assinatura;
+ const edita=!externa&&ctx.pcp&&!ctx.posto&&!ctx.design&&pronto;
+ const trilha=!ctx.posto&&!ctx.design&&(ctx.gestao||ctx.pcp)?r.historico||[]:[];
+ const vinculos=edita&&r.pares.length?'<details class="b221-vinculos"><summary>Corrigir vínculos · '+r.pares.length+'</summary><p>Associe cada item do PCP a um único item do Mubi.</p>'+
+  r.pares.map(({linha,opcoes})=>campo('PCP '+linha+' · '+produto221(r.pcp[linha-1]),
+   '<select required data-vinculo221><option value="">Escolha o item do Mubi</option>'+opcoes.map(j=>'<option value="'+h(j)+'">Mubi '+h(j)+' · '+h(produto221(r.mubi[j-1]))+'</option>').join('')+'</select>')).join('')+'</details>':'';
+ return '<div class="fx-row fx-between"><b>'+h(r.cliente||'Cliente a conferir')+'</b><small>'+h(r.prazo?'Prazo '+dataCurta(r.prazo):'Prazo indisponível')+'</small></div>'+
+  '<section class="b221-motivo"><strong>'+h(r.motivo)+'</strong><p>'+h(r.proximo)+'</p></section>'+
+  '<div class="b221-sinc"><div>'+tag(r.consultado?'Mubi consultado':'Dados do painel',r.consultado?'mint':'blue')+
+  '<small>'+(externa?'Corrija na origem antes de atualizar a carteira.':r.consultado?'Consulta individual, sem gravação.':'Consulte a origem antes de resolver.')+'</small></div>'+
+  '<button type="button" class="fx-btn fx-soft" data-sinc221'+(externa?' hidden':'')+'>Sincronizar com Mubi</button></div>'+
+  (r.aviso?'<p class="b221-nota">'+h(r.aviso)+'</p>':'')+
+  '<div class="b221-compara">'+comparar221('PCP',r.pcp)+comparar221('Mubi',r.mubi)+'</div>'+
+  '<small>Confira os produtos e as quantidades. A posição na lista não define o vínculo. Os JPGs por setor ficam nos cartões de etapa.</small>'+
+  '<details class="b221-hist"><summary>Histórico de desbloqueios · '+trilha.length+'</summary>'+
+  (trilha.length?trilha.map(x=>'<div class="fx-list"><b>'+autoria221(x)+'</b> · '+h(data(x.em))+'<p>'+h(x.justificativa)+'</p></div>').join(''):'<p>Nenhum desbloqueio registrado.</p>')+'</details>'+
+  (!ctx.pcp||ctx.posto?'<p class="b221-nota">Somente o PCP pode destravar esta O.S.</p>':edita?
+  '<form data-destravar221>'+vinculos+campo('Justificativa do desbloqueio','<textarea required minlength="8" maxlength="240" rows="2" name="justificativa" placeholder="Explique o que foi conferido (8 a 240 caracteres)"></textarea>')+
+  '<div class="b221-acao"><small>Libera apenas o planejamento. Não altera a O.S. no Mubi nem inicia a produção.</small>'+sub('Destravar O.S.')+'</div></form>':
+  '<div class="b221-acao"><small>'+(externa?'Bloqueio protegido. A correção depende da origem.':r.consultado?'Resolva a pendência indicada e consulte novamente.':'Sincronize para verificar se é possível destravar.')+'</small><button type="button" class="fx-btn" disabled>Destravar O.S.</button></div>');
+}
+function abrirBloqueio221(numero,el){
+ const {s,ctx}=ui;
+ if(!ctx||!bloqueadas212(s,ctx)?.some(l=>l.numero===numero)||!['quadro','central','carteira'].includes(rota))return;
+ if(ocupado||fila.length)return aviso('Conclua o envio anterior antes de conferir esta O.S.');
+ const d=raiz.querySelector('dialog');
+ if(d.open)return;
+ const stamp=geracao,autor=!demo&&modo==='gestao'?principal220():undefined;
+ const versao=s.versao;
+ d.innerHTML='<section class="b221"><header><div><small>Planejamento · Bloqueadas</small><h2 id="b221-titulo">O.S. '+h(numero)+'</h2></div>'+
+  '<button type="button" class="fx-btn" data-fechar221>Voltar à lista</button></header>'+
+  '<div class="b221-corpo"></div><div class="b221-status" role="status" aria-live="polite"></div></section>';
+ const caixa=d.querySelector('.b221-corpo'),status=d.querySelector('.b221-status'),voltar=d.querySelector('[data-fechar221]');
+ let gravando=false,lendo=false;
+ const valido=()=>d.open&&caixa.isConnected&&stamp===geracao&&!raiz.hidden;
+ const conferir=()=>{
+  validarSessao220(stamp,autor);
+  if(s!==ui.s||ui.ctx!==ctx||versao!==ui.s.versao||atraso)throw Error('O quadro mudou. Volte à lista e atualize antes de continuar.');
+  if(navigator.onLine===false)throw Error('Sem conexão. Reconecte e tente novamente.');
+ };
+ const mensagem=(txt,erro=false)=>{
+  status.textContent=txt;status.classList.toggle('b221-erro',erro);
+  if(erro)status.scrollIntoView({block:'nearest'});
+ };
+ const impedir=e=>{if(gravando)e.preventDefault()};
+ d.addEventListener('cancel',impedir);
+ d.addEventListener('close',()=>d.removeEventListener('cancel',impedir),{once:true});
+ voltar.onclick=()=>{if(!gravando)d.close()};
+ aoFecharAtalho220(d,caixa,el);
+ d.setAttribute('aria-labelledby','b221-titulo');
+ d.showModal();d.scrollTop=0;
+ async function consultar(consultarMubi){
+  if(lendo||gravando||!valido())return;
+  lendo=true;
+  caixa.setAttribute('aria-busy','true');
+  caixa.replaceChildren();
+  mensagem(consultarMubi?'Consultando a O.S. no Mubi…':'Carregando o bloqueio…');
+  try{
+   conferir();
+   const r=await request({op:'conferir221',numero,versao,consultar:consultarMubi});
+   if(!valido())return;
+   conferir();
+   if(r.pares==null&&!r.podeDestravar)r.pares=[];
+   if(r.numero!==numero||r.versao!==versao||!Array.isArray(r.pcp)||!Array.isArray(r.mubi)||!Array.isArray(r.pares))throw Error('Dados da O.S. indisponíveis. Atualize o quadro.');
+   caixa.innerHTML=detalhe221(r,ctx);
+   mensagem(consultarMubi?'Consulta concluída.':'');
+   const sincronizar=caixa.querySelector('[data-sinc221]');
+   sincronizar.onclick=()=>consultar(true);
+   if(consultarMubi&&!sincronizar.hidden)sincronizar.focus({preventScroll:true});
+   d.scrollTop=0;
+   const form=caixa.querySelector('[data-destravar221]');
+   if(!form)return;
+   const editor=form.querySelector('.b221-vinculos');
+   if(editor)editor.open=true;
+   form.onsubmit=async e=>{
+    e.preventDefault();
+    if(gravando||lendo||!valido()||!form.isConnected||!ctx.pcp||ctx.posto)return;
+    const salvar=form.querySelector('[type=submit]');
+    let enviou=false;
+    try{
+     conferir();
+     const justificativa=form.elements.justificativa.value.trim().replace(/\s+/g,' ');
+     if(/[<>\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(justificativa))throw Error('Escreva a justificativa em uma linha, sem sinais de maior ou menor.');
+     if(justificativa.length<8||justificativa.length>240)throw Error('Informe uma justificativa de 8 a 240 caracteres.');
+     const vinculos=associacoes221(r,[...form.querySelectorAll('[data-vinculo221]')].map(a=>a.value));
+     if(!confirm('Destravar a O.S. '+numero+' para planejamento?'+(vinculos.length?'\nConfira os vínculos selecionados antes de confirmar.':'')+'\nA justificativa e a autoria ficarão no histórico.'))return;
+     conferir();
+     gravando=true;enviou=true;
+     salvar.disabled=sincronizar.disabled=voltar.disabled=true;
+     mensagem('Confirmando o desbloqueio…');
+     await executar({tipo:'os.destravar221',numero,assinatura:r.assinatura,justificativa,vinculos});
+     if(!valido())return;
+     d.close();
+     const sem=conteudo.querySelector('.pt211-tile[data-key="sem"]');
+     if(sem){
+      abrirPendentes211('sem',sem);
+      const q=sem.closest('.pt211').querySelector('#pt211-fila input');
+      if(q){q.value=numero;q.oninput();q.focus()}
+     }
+     aviso('O.S. '+numero+' destravada para planejamento.');
+    }catch(err){
+     if(!valido())return;
+     if(enviou){
+      form.remove();
+      mensagem(err.status&&err.status<500?err.message:'Confirmação indisponível. Atualize o quadro e confira o histórico antes de tentar de novo.',true);
+     }else mensagem(err.message,true);
+    }finally{
+     gravando=false;sincronizar.disabled=voltar.disabled=false;
+    }
+   };
+  }catch(e){
+   if(!valido())return;
+   mensagem(e.name==='TimeoutError'||e.name==='TypeError'?'Não foi possível consultar a O.S. Confira a conexão.':e.message,true);
+   caixa.innerHTML='<button type="button" class="fx-btn">Tentar novamente</button>';
+   caixa.firstElementChild.onclick=()=>consultar(consultarMubi);
+  }finally{
+   lendo=false;caixa.removeAttribute('aria-busy');
+  }
+ }
+ consultar(false);
 }
 function painelTrabalho211(s,c){
  if(!podePainel211(s,c))return '';
@@ -1489,7 +1639,7 @@ function abrirPendentes211(id,botao){
    const roteiro=!o.bloqueada&&!o.liberada&&(grupo==='sem'||grupo==='parcial'||grupo==='aguarda');
    const acao=fora?(ctx.pcp?btn('Iniciar planejamento','os.abrir',o.id,'fx-soft'):btn('Ver caminhos','prever-caminho',o.id,'fx-soft')):
     btn(roteiro?'Ver roteiro':'Ver quadro',roteiro?'pend-roteiro211':'pend-quadro211',o.id,'fx-soft');
-   return '<article><div><b>O.S. '+h(o.numero)+' · '+h(o.cliente)+'</b><small>'+h(nomes.join(' / '))+'</small></div>'+
+   return '<article><div><b>O.S. '+h(o.numero)+' · '+h(o.cliente)+'</b>'+(o.somentePlano221?tag('Só planejamento · aguarda ficha','gold'):'')+'<small>'+h(nomes.join(' / '))+'</small></div>'+
     '<div><b>'+h(motivo)+'</b><small>Prazo '+h(dataCurta(o.prazo))+'</small></div>'+acao+'</article>';
   }).join('')||avisoVazio(lista.length?'Nenhuma O.S. corresponde à busca.':'Nenhuma O.S. nesta situação.');
   area.querySelector('[aria-live]').textContent=linhas.length?(ini+1)+' a '+Math.min(ini+lote,linhas.length)+' de '+linhas.length+' O.S.':'0 O.S.';
@@ -2670,9 +2820,11 @@ function cartao(t,posto=false){
  const emMaquina=temMaquina&&filaSetor===t.setorId&&emEtapas214!==filaSetor&&emEtapas214!=='postos:'+filaSetor;
  const avanca=posto&&podeAvancar(t);
  const acoes=avanca?'<div class="fx-move">'+btn(rotuloConclusao(t),'finalizar',t.id,'fx-success fx-avancar')+btn('Retrabalho','retrabalho',t.id,'fx-danger')+'</div>':mover?'<div class="fx-move">'+(emMaquina?btn(t.id===marcado?'Selecionado':'Selecionar','selecionar',t.id,'fx-link'):'')+(temMaquina?botaoMaquina(t):'')+btn('Reprogramar','mover',t.id,'fx-link')+'</div>':'';
+ const conjunto=!posto&&by(by(s.os,t.osId).itens,t.itemId).contexto?.componentes221;
  const corpo209='<div data-cartao="'+h(t.id)+'" class="fx-unidade '+(emMaquina&&t.id===marcado?'fx-marcado':'')+'">'+'<button class="fx-card '+(t.prioridade?'urgente':'')+'" data-fx="tarefa" data-key="'+h(t.id)+'" '+(mover||avanca?'draggable="true"':'')+'>'+
  '<div class="fx-between fx-row"><small>'+h(posto||geralAtivo219()||rota==='carteira'||rota==='setores'||emMaquina?'O.S. '+by(s.os,t.osId).numero+' • '+t.itemId:'ITEM '+t.itemId)+' '+(t.prioridade?' • PRIORIDADE':'')+'</small>'+etiqueta+'</div>'+
  complemento219(s,t,posto)+(!posto?dadosCartao208(s,t).replace('<small>', '<small class="c219-produto">')+resumo210(s,t,!liberacao):'')+
+ (conjunto?.length?tag('Conjunto · '+conjunto.length+' componentes','blue'):'')+
  (t.componente&&t.componente!==localDoCartao(s,t.setorId)?'<small>'+h(t.componente)+'</small>':'')+'<strong>'+h(t.nome)+'</strong><div class="c219-quantidade">'+h(t.qtd)+' un. '+h(t.lote||'')+'</div>'+
  (rotuloProduzir(s,t)?'<div class="fx-espec">'+h(rotuloProduzir(s,t))+'</div>':'')+
  (!posto&&!liberacao&&!s.oficina210&&t.destino?.length&&t.estado!=='concluida'?'<small>Depois · '+h(t.destino.join(' + '))+'</small>':'')+
@@ -2810,6 +2962,7 @@ function tarefa(t){
  const livre=pode&&podeAvancar(t);
  let info='<small>O.S. '+h(by(s.os,t.osId).numero)+' · '+h(by(by(s.os,t.osId).itens,t.itemId).nome)+' · Prazo '+h(dataCurta(t.prazo))+'</small>'+barra(t.componente?t.componente+' · '+t.nome:t.nome,btn(consulta?'Voltar ao setor':'Voltar ao quadro','voltar'))+
  '<div class="fx-row">'+tag(t.estado209?.nome||estados[t.estado],estadosCor[t.estado])+tag('Item '+t.itemId)+' '+tag(t.refazer?'Refazer '+t.refazer+' un.':t.qtd+' un. '+(t.lote||''))+' '+tag(localDoCartao(s,t.setorId),'blue')+'</div>'+
+ (!ctx.posto?componentes221(by(by(s.os,t.osId).itens,t.itemId).contexto?.componentes221):'')+
  avisoSeparacao220(s,t,ctx)+
  (t.modelo209?.etiqueta?tag(t.modelo209.etiqueta,'blue'):'')+
  (t.modelo209?.checklist?'<p class="fx-note">'+h(t.modelo209.checklist)+'</p>':'')+
@@ -2964,7 +3117,7 @@ function cartaoDisponivel211(p,ctx,piloto,comProdutos){
  const acao=ctx.pcp?(p.bloqueada?tag('Origem em revisão','gold'):btn('Iniciar planejamento','os.abrir',p.id,'fx-primary')):
   comProdutos&&ctx.gestao?btn('Ver caminhos','prever-caminho',p.id,'fx-soft'):'';
  const itens=piloto?p.itens||[]:[];
- return '<article data-pedido209 class="os211-card" tabindex="-1"><header><div><strong>O.S. '+h(p.numero)+'</strong><h3>'+h(p.cliente||'Cliente a confirmar')+'</h3></div>'+
+ return '<article data-pedido209 class="os211-card" tabindex="-1"><header><div><strong>O.S. '+h(p.numero)+'</strong><h3>'+h(p.cliente||'Cliente a confirmar')+'</h3>'+(p.somentePlano221?tag('Só planejamento · aguarda ficha','gold'):'')+'</div>'+
   (piloto?'<div class="os211-meta"><span>'+itens.length+(itens.length===1?' item':' itens')+'</span><b>Prazo '+h(dataCurta(p.prazo))+'</b></div>':'')+acao+'</header>'+
   (itens.length?'<div class="os211-itens">'+itens.map(i=>{
    if(!i.guia213)return produto208(p,i,true);
@@ -3119,7 +3272,7 @@ function topoItem211(o,item,perfil){
  const origem=x.produto&&item.nome&&x.produto!==item.nome;
  return '<header class="pl211-ficha"><div><div class="pl211-id"><b>O.S. '+h(o.numero)+'</b> '+h(o.cliente)+'</div>'+
   '<h2>'+h(titulo)+' <span>× '+h(item.qtd)+'</span></h2>'+(modelo?'<p>'+h(modelo)+'</p>':'')+
-  (origem?'<details data-manter211="descricao"><summary>Descrição da ficha</summary>'+h(item.nome)+'</details>':'')+'</div>'+
+  componentes221(x.componentes221)+(origem?'<details data-manter211="descricao"><summary>Descrição da ficha</summary>'+h(item.nome)+'</details>':'')+'</div>'+
   '<div class="pl211-dados"><div role="group" aria-label="Medidas · '+h(perfil.medicao?'A confirmar':x.medidas)+'"><small>Medidas</small><b>'+h(perfil.medicao?'A confirmar':x.medidas)+'</b></div>'+
   '<div><small>Origem</small><b>'+h(perfil.destino)+'</b>'+(perfil.externo&&x.temEquipe!=null?'<small>'+h(x.temEquipe?'Equipe na origem':'Sem equipe na origem')+'</small>':'')+'</div>'+
   '<div><small>'+(perfil.agendado?'Agenda do PCP':'Prazo da O.S.')+'</small><b>'+h(perfil.agendado||dataCurta(o.prazo))+'</b>'+(x.data&&x.data<dia()?'<small>Data passada, confira o atendimento</small>':'')+'</div></div></header>';
@@ -3359,10 +3512,12 @@ function roteiro(ts,o){
  const item=by(o.itens,escolha).id?by(o.itens,escolha):o.itens[0];escolha=item.id;
  let editar='';
  if(s.piloto){
+  const soPlano=!!o.origemId&&s.pedidos?.some(p=>p.origemId===o.origemId&&p.somentePlano221);
+  const aguarda=soPlano?'<p class="fx-note">Só planejamento. Aguarde a confirmação da ficha do PCP para liberar a produção.</p>':'';
   const pendentes=o.itens.filter(i=>!ts.some(t=>t.itemId===i.id&&t.estado!=='cancelada'));
   if(s.catalogoCaminhos&&pendentes.length&&!o.encerrada&&!o.liberada){
    const atual=by(pendentes,escolha).id?item:pendentes[0];escolha=atual.id;
-   return (ts.length?painel(barra('Etapas planejadas')+caminhos):'')+
+   return aguarda+(ts.length?painel(barra('Etapas planejadas')+caminhos):'')+
     (pendentes.length>1?campo('Item da O.S.','<select data-item>'+itensDoPedido209(o,pendentes)+'</select>'):'')+
     planejarCaminho(o,atual);
   }
@@ -3371,7 +3526,7 @@ function roteiro(ts,o){
     editar=painel(barra('Roteiro do piloto')+'<p>Impressão em máquina e acabamento usam JPG aprovado. Outra pessoa confere o item acabado.</p>'+
      (previa.length?previa.map((t,i)=>'<div class="fx-list">'+(i+1)+' · '+h(t.nome)+' · '+h(t.qtd)+' un. · '+nome(s.setores,t.setorId)+'</div>').join('')+
      btn('Gravar etapas','roteiro-gravar','','fx-primary')+btn('Descartar prévia','limpar-previa'):btn('Preparar roteiro','modelo',modeloPiloto,'fx-primary')));
-   }else editar=painel(barra('Liberação pelo PCP')+forms('os.liberar',chk('dossie','Dossiê completo')+chk('medicao','Medição aplicável confirmada')+chk('comercial','Aceite comercial registrado')+chk('tecnica','Liberação técnica registrada')+chk('diretoria','Autorização de início verificada')+sub('Liberar roteiro do piloto')));
+   }else editar=soPlano?aguarda:painel(barra('Liberação pelo PCP')+forms('os.liberar',chk('dossie','Dossiê completo')+chk('medicao','Medição aplicável confirmada')+chk('comercial','Aceite comercial registrado')+chk('tecnica','Liberação técnica registrada')+chk('diretoria','Autorização de início verificada')+sub('Liberar roteiro do piloto')));
   }
   return painel(barra('Caminho do item',tag(o.liberada?'Liberado':'Planejamento'))+caminhos+'<p>A conferência da produção é independente da retirada ou instalação. Só Impressão e Acabamento executam no piloto.</p>')+editar;
  }
@@ -5138,7 +5293,11 @@ function temposMotivos(s,ctx){
  }).join('')||avisoVazio('Nenhum impedimento registrado.');
 }
 function historico(){
- return painel(barra('Histórico do piloto')+ui.s.historico.slice().reverse().map(a=>'<div class="fx-list"><b>'+h(a.acao==='mover'?'Movido de '+localDoCartao(ui.s,a.origem)+' para '+localDoCartao(ui.s,a.destino):a.acao==='distribuir'?'Fila de '+a.de+' para '+a.para:a.acao==='os.caminho'?'Caminho definido':a.acao==='finalizar'?'Conclusão do posto':({'os.abrir':'Início do planejamento','os.liberar':'Liberação do roteiro','acesso.design215':'Acesso do Design','reconferir':'Reconferência','retrabalho':'Retrabalho','jpg.enviar':'Envio de JPG','jpg.revisar':'Revisão de JPG','jpg.destinos':'Destinos do JPG','jpg.aprovar':'Aprovação do JPG'})[a.acao]||a.acao)+' · '+h(a.alvo)+'</b><small>'+h(a.autor)+' · '+data(a.em)+' · Revisão '+a.versao+'</small></div>').join(''));
+ const {ctx,s}=ui;
+ const amplo=ctx&&!ctx.posto&&!ctx.design&&(ctx.gestao||ctx.pcp);
+ return painel(barra('Histórico do piloto')+s.historico.slice().reverse().map(a=>a.acao==='os.destravar221'?
+  (amplo?'<div class="fx-list"><b>Desbloqueio para planejamento · '+h(a.alvo)+'</b><small>'+autoria221(a)+' · '+h(data(a.em))+' · Revisão '+h(a.versao)+'</small><p>'+h(a.justificativa)+'</p></div>':''):
+  '<div class="fx-list"><b>'+h(a.acao==='mover'?'Movido de '+localDoCartao(ui.s,a.origem)+' para '+localDoCartao(ui.s,a.destino):a.acao==='distribuir'?'Fila de '+a.de+' para '+a.para:a.acao==='os.caminho'?'Caminho definido':a.acao==='finalizar'?'Conclusão do posto':({'os.abrir':'Início do planejamento','os.liberar':'Liberação do roteiro','acesso.design215':'Acesso do Design','reconferir':'Reconferência','retrabalho':'Retrabalho','jpg.enviar':'Envio de JPG','jpg.revisar':'Revisão de JPG','jpg.destinos':'Destinos do JPG','jpg.aprovar':'Aprovação do JPG'})[a.acao]||a.acao)+' · '+h(a.alvo)+'</b><small>'+h(a.autor)+' · '+data(a.em)+' · Revisão '+h(a.versao)+'</small></div>').join(''));
 }
 function catalogoPiloto(s){
  return '<p class="fx-muted">Impressão, recorte, Corte e Brindes · Confira cada equipamento antes de liberar a fila. A habilitação do operador é individual.</p>'+
@@ -6052,6 +6211,7 @@ async function acao(op,id,el){
  }
  if(op==='design215')return mudarDesign215(id,el);
  if(['grupo214','escopo214','controle214','pre214','iniciar214','terminar214','pos214'].includes(op))return controleCampo214.acao(op,id,el);
+ if(op==='bloqueio221')return abrirBloqueio221(id,el);
  if(op==='pendentes211')return abrirPendentes211(id,el);
  if((op==='pend-roteiro211'||op==='pend-quadro211')&&podePainel211(ui.s,ui.ctx)&&by(ui.s.os,id).id){
   filtro='';filaSetor='';marcado='';return abrir(op==='pend-roteiro211'?'roteiro':'quadro',id);

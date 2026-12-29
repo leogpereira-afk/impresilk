@@ -1,3 +1,4 @@
+import {conferir221,restaurar221,vincularChegada221} from './desbloqueio221.mjs';
 import {fila212} from './fila212.mjs';
 import {catalogo,organizacao210} from './estrutura.mjs';
 // Adaptador privado do piloto. Não altera fichas de origem, estoque ou ERP.
@@ -140,7 +141,7 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamen
  s.fontes=piloto?{em:Date.parse(fonte.em),ordens:rows.length,origem:produtos209?'PCP / Mubi · por produto e modelo':'PCP / Mubi · adesivos e lonas, um item'}:{em:agora,ordens:rows.length,esperadas:ids.length,origem:'PCP / Mubi • ordens validadas para o piloto'};
  // Antes de recalcular os tempos, revalidar também as antigas já no quadro.
  // Um posto só pode ter uma origem revalidada. Não recebe a carteira e a fila.
- const ampla=planejamento&&['ler','executar'].includes(op);
+ const ampla=planejamento&&['ler','executar','conferir221'].includes(op);
  if(piloto&&produtos209&&(ampla||s.os.some(o=>!s.pedidos.some(p=>p.id===o.origemId)))){
   const carteira=await lerPainel211(sb,agora);
   if(ampla&&carteira)s.fontes.carteira211=carteira;
@@ -149,12 +150,13 @@ async function carregar(s,{sb,rh,cfg,fontes,piloto,produtos209},agora,planejamen
    for(const origem of fila.recuperadas)s.pedidos.push(ficha(origem,s.empresa));
    s.fontes.ordens=s.pedidos.length;
    if(ampla)s.fontes.bloqueios212={em:fila.em,linhas:fila.linhas};
+   if(s.desbloqueios221?.length)await restaurar221(sb,s,carteira,ampla);
   }
  }
  s.evidencias=[];
  for(const o of s.os){
   const p=s.pedidos.find(p=>p.id===o.origemId);
-  o.bloqueada=!mesmaFicha(p,o);
+  o.bloqueada=!mesmaFicha(p,o)&&!(o.somentePlano221&&await vincularChegada221(s,sb,o,p));
   const row=rows.find(r=>r.id===o.origemId)?.registro;
   if(!row||piloto)continue;
   const grupo=escopo.ordens[o.origemId];
@@ -289,7 +291,8 @@ export async function atenderFluxo(b,dep){
  const acessoDesign=b.op==='executar'&&b.cmd?.tipo==='acesso.design215';
  const acompanhamento=b.op==='executar'&&String(b.cmd?.tipo).startsWith('controle214.');
  const ordenar=b.op==='executar'&&b.cmd?.tipo==='quadro.ordenar';
- const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign||ordenar)?structuredClone(s):null;
+ const destravar=b.op==='executar'&&b.cmd?.tipo==='os.destravar221';
+ const original=b.op==='executar'&&(String(b.cmd?.tipo).startsWith('estrutura.')||b.cmd?.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign||ordenar||destravar)?structuredClone(s):null;
  if(dep.piloto){
   exigir(empresa==='impresilk'&&(!row||s.piloto===true),'Verifique a configuração do piloto.',409);
   s.piloto=true;
@@ -308,6 +311,7 @@ export async function atenderFluxo(b,dep){
  }
  await carregar(s,dep,agora,!auth.terminal&&['admin','pcp'].includes(auth.user?.papel),b.op);
  const ctx=perfil(s,auth.user,agora,auth.terminal);
+ if(b.op==='conferir221')return conferir221(s,ctx,b,dep);
  if(b.op==='carteira210'){
   exigir(dep.piloto&&dep.produtos209&&!auth.terminal&&!ctx.posto&&(ctx.pcp||ctx.gestao),'Entre com a conta pessoal de planejamento ou gestão.',403);
   exigir(s.versao===b.versao&&b.em===s.fontes.em,'A origem mudou. Atualize o quadro para consultar as ordens.',409);
@@ -357,10 +361,12 @@ export async function atenderFluxo(b,dep){
   arquivo=Uint8Array.from(atob(cmd.jpeg.replace(/^data:image\/jpeg;base64,/,'')),c=>c.charCodeAt(0));
   validarJpeg(arquivo);cmd.digest=await digest(arquivo);cmd.blobId=crypto.randomUUID();
  }
- const novo=aplicar(s,cmd,ctx);
+ if(destravar)exigir(!auth.terminal&&ctx.pcp&&!ctx.posto&&!ctx.design,'Somente o PCP pode destravar para planejamento.',403);
+ const novo=destravar?await conferir221(s,ctx,cmd,dep,true):aplicar(s,cmd,ctx);
  if(arquivo&&novo.pranchas.some(p=>p.blobId===cmd.blobId))linha(await bucket.upload(empresa+'/'+cmd.blobId,arquivo,{contentType:'image/jpeg',upsert:false}));
- const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign||ordenar?{}:{estrutura:novo.estrutura}),versao:novo.versao,
+ const persistido=original?{...original,piloto:novo.piloto,...(cmd.tipo==='quadro.apresentacao'||acompanhamento||acessoDesign||ordenar||destravar?{}:{estrutura:novo.estrutura}),versao:novo.versao,
   eventos:novo.eventos,historico:novo.historico}:{...novo};for(const k of camposExternos)delete persistido[k];
+ if(destravar)persistido.desbloqueios221=novo.desbloqueios221;
  if(ordenar)persistido.ordens219=novo.ordens219;
  if(acessoDesign)persistido.design215=novo.design215;
  if(acompanhamento)persistido.controles214=novo.controles214;

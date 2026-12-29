@@ -9,6 +9,10 @@ const inteiro=q=>['number','string'].includes(typeof q)&&/^[1-9]\d{0,15}(\.0{1,1
 const ausente=v=>v==null||v==='';
 function decimal(v,centavos=false){
  if(ausente(v))return null;
+ // A subtração de desconto pode deixar ruído binário após o décimo
+ // decimal. Arredondar somente totais em centavos, nunca quantidades.
+ if(centavos&&typeof v==='number'&&/^\d{1,16}\.\d{11,20}$/.test(String(v)))
+  v=String(v).split('.')[0]+'.'+String(v).split('.')[1].slice(0,10);
  if(!['number','string'].includes(typeof v)||!/^\d{1,16}([.,]\d{1,10})?$/.test(v))return false;
  const [a,b='']=String(v).split(/[.,]/);
  const n=BigInt(a+b.padEnd(10,'0'));
@@ -46,6 +50,7 @@ export function classificar212(numero,x,p,agora){
   return veto('total','Total da ficha a confirmar','Conferir a composição da O.S. com o Comercial.');
  const a=r.itens,b=x.itens;
  if(!Array.isArray(a)||!Array.isArray(b)||!a.length||!b.length)return veto('vazia','Itens ausentes','Verificar os produtos nas duas fichas.');
+ if(a.length!==b.length&&b.some(i=>i?.emUniao===true))return veto('agrupamento','Conjunto a conferir','Sincronize com o Mubi para comparar os itens principais e seus componentes.');
  if(a.length!==b.length)return veto('itens','Número de itens diferente','Comparar as linhas da O.S. no Mubi ('+b.length+') e no PCP ('+a.length+').');
  if(a.some(i=>!i||typeof i.uid!=='string'||!/^[A-Za-z0-9_:.-]{1,80}$/.test(i.uid)||typeof i.descricao!=='string'||!i.descricao.trim())||new Set(a.map(i=>i.uid)).size!==a.length)
   return veto('identificacao','Itens sem identificação única','Revisar os identificadores e descrições no PCP.');
@@ -81,9 +86,8 @@ export function classificar212(numero,x,p,agora){
 // Índice efêmero por atualização. Contar repetições em todo o histórico, mas
 // reter em memória somente as linhas necessárias à consulta desta empresa.
 let indice;
-async function espelho(sb,empresa,em,numeros){
- const chave=JSON.stringify([empresa,em,numeros]);
- if(indice?.chave===chave&&indice.sb===sb)return indice;
+export async function espelho(sb,empresa,em,numeros,renovar=false){
+ if(!renovar&&indice?.sb===sb&&indice.empresa===empresa&&indice.em===em&&numeros.every(n=>indice.alvo.has(n)))return indice;
  const res=await sb.from('painel_cache').select('valor,atualizado_em').eq('chave','ordens').maybeSingle();
  if(res.error||Date.parse(res.data?.atualizado_em)!==em||!Array.isArray(res.data?.valor)||!res.data.valor.length)return null;
  const alvo=new Set(numeros),mapa=new Map(),ids=new Map();
@@ -93,7 +97,7 @@ async function espelho(sb,empresa,em,numeros){
   if(alvo.has(numero))mapa.set(numero,mapa.has(numero)?null:x);
  }
  const repetidos=new Set([...mapa].filter(([,x])=>!x||ids.get(String(x.id))>1).map(([n])=>n));
- return indice={sb,chave,mapa,repetidos};
+ return indice={sb,empresa,em,alvo,mapa,repetidos};
 }
 async function fichas(sb,numeros){
  const locais=new Map();
@@ -131,3 +135,5 @@ export async function fila212(sb,s,carteira,agora,ampla){
  }
  return {em,linhas,recuperadas};
 }
+
+export {rotulo,medidas};

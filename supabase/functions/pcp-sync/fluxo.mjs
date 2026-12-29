@@ -292,7 +292,7 @@ export function visao(s,ctx){
    if(s.elencoPCP211)vista.elencoPCP211=s.elencoPCP211;
    // A agenda vem da leitura mais recente, sem regravar a ficha ou alterar o roteiro.
    const atuais=new Map(s.pedidos.map(p=>[p.origemId,p]));
-   vista.os=vista.os.map(o=>({...o,itens:o.itens.map(i=>{
+   vista.os=vista.os.map(o=>({...o,...(o.somentePlano221&&!o.bloqueada&&!atuais.get(o.origemId)?.somentePlano221?{somentePlano221:false}:{}),itens:o.itens.map(i=>{
     const item=atuais.get(o.origemId)?.itens?.find(x=>x.id===i.id);
     return item?.contexto&&!o.bloqueada?{...i,contexto:item.contexto}:i;
    })}));
@@ -604,11 +604,12 @@ function rota(s,c,ctx){
  if(c.tipo==='os.abrir'){
   const p=obter(s.pedidos,c.pedidoId);
   exigir(p.empresa===s.empresa&&p.origemId&&p.itens.length&&p.itens.every(i=>i.id&&i.qtd>0)&&seq(p.itens.map(i=>i.id))&&!p.bloqueada,'A origem da O.S. exige conferência.');
-  exigir(!s.os.some(o=>o.origemId===p.origemId),'Esta ordem já está no quadro.');
+  exigir(!s.os.some(o=>o.origemId===p.origemId||p.erpId&&o.erpId===p.erpId||p.numero&&o.numero===p.numero),'Esta ordem já está no quadro.');
   s.os.push({...p,...fixarVisual209(s),id:crypto.randomUUID(),liberada:false,criada:ctx.agora,planejamento215:assinatura215(s,ctx)});return;
  }
  const o=obter(s.os,c.osId);exigir(!o.encerrada,'Ordem já encerrada.');
  if(c.tipo==='os.liberar'){
+  exigir(!s.pedidos.some(p=>p.origemId===o.origemId&&p.somentePlano221),'Aguarde a confirmação da ficha do PCP antes de liberar a produção.');
   if(s.piloto)conferirPiloto(s,o);
   exigir(!o.bloqueada&&c.dossie===true&&c.medicao===true&&c.comercial===true&&c.tecnica===true&&c.diretoria===true,'Faltam conferências de liberação.');
   exigir(!o.liberada&&o.itens.every(i=>s.tarefas.some(t=>t.osId===o.id&&t.itemId===i.id&&!final(t))),'Defina o roteiro de cada item.');
